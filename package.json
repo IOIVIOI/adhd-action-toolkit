@@ -1,0 +1,29 @@
+{
+  "name": "adhd-action-toolkit",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "dev:share": "vite --host 0.0.0.0 --port 4175",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "preview:share": "vite preview --host 0.0.0.0 --port 4175",
+    "tunnel:share": ".tools\\cloudflared.exe tunnel --url http://127.0.0.1:4175 --no-autoupdate",
+    "deploy:site": "npm run build && .tools\\cloudbase-cli\\node_modules\\.bin\\tcb.cmd hosting deploy ./dist -e adhd-toolkit-d0gfjf96d9047ede2 --safe --verify --entry index.html",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "lucide-react": "^0.468.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "~5.7.2",
+    "vite": "^6.0.5",
+    "vite-plugin-pwa": "^1.3.0"
+  }
+}

@@ -1,0 +1,125 @@
+export type Page =
+  | "home"
+  | "inbox"
+  | "task_clarifier"
+  | "start_mode"
+  | "rescue_mode"
+  | "method_library";
+
+export type TaskStatus =
+  | "inbox"
+  | "clarified"
+  | "ready"
+  | "in_progress"
+  | "done"
+  | "deferred";
+
+export type Priority = "high" | "medium" | "low";
+
+export type Quadrant =
+  | "urgent_important"
+  | "important"
+  | "urgent"
+  | "later";
+
+export interface ClarificationStep {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+export interface Task {
+  id: string;
+  raw_text: string;
+  clarified_title: string;
+  clarified_action: string;
+  status: TaskStatus;
+  priority: Priority;
+  quadrant?: Quadrant;
+  is_today: boolean;
+  time_box: {
+    start?: string;
+    end?: string;
+  };
+  created_at: string;
+  updated_at: string;
+  linked_method_ids: string[];
+  page_origin: Page;
+  steps: ClarificationStep[];
+  resume_action?: string;
+}
+
+export type SessionMode = "clarify" | "start" | "rescue";
+export type SessionOutcome = "completed" | "stopped" | "continued";
+
+export interface Session {
+  id: string;
+  task_id: string;
+  mode: SessionMode;
+  method_id: string;
+  started_at: string;
+  ended_at?: string;
+  timer_seconds: number;
+  outcome: SessionOutcome | null;
+}
+
+export type MethodCategory = "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H" | "I" | "J";
+
+export interface Method {
+  id: string;
+  name: string;
+  category: MethodCategory;
+  category_label: string;
+  one_liner: string;
+  problem_states: string[];
+  when_to_use: string;
+  trigger_signals: string[];
+  steps: string[];
+  page: Page;
+  tool: string;
+  referral: boolean;
+  confidence: "high" | "medium";
+  source_chapter: string;
+  source_page: string;
+}
+
+export type Intent =
+  | "capture"
+  | "clarify"
+  | "start"
+  | "rescue"
+  | "plan"
+  | "focus"
+  | "learn";
+
+export type ProblemState =
+  | "task_vague"
+  | "task_too_large"
+  | "cant_start"
+  | "low_motivation"
+  | "overwhelmed"
+  | "distracted"
+  | "derailed"
+  | "low_energy"
+  | "decision_paralysis"
+  | "forgot";
+
+export type RouteAction =
+  | "open_inbox"
+  | "open_task_clarifier"
+  | "open_start_mode"
+  | "open_rescue_mode"
+  | "open_method_library"
+  | "open_four_quadrant"
+  | "start_timer"
+  | "create_task"
+  | "show_method";
+
+export interface RouteResult {
+  input: string;
+  intent: Intent | null;
+  problemState: ProblemState | null;
+  methodId: string | null;
+  action: RouteAction;
+  payload?: Record<string, unknown>;
+}
