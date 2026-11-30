@@ -162,14 +162,24 @@ export function TaskClarifierPage() {
         title="小到可以现在开始"
         description="不是把任务美化，而是把动作说清楚。第一小步越朴素越好。"
         actions={
-          <button
-            type="button"
-            className="button button--ghost"
-            onClick={() => navigate("/inbox")}
-          >
-            <ArrowLeft size={16} />
-            回任务收集
-          </button>
+          <>
+            <button
+              type="button"
+              className="button button--secondary"
+              onClick={() => navigate(`/ai-clarify?taskId=${selectedTask.id}`)}
+            >
+              <Sparkles size={16} />
+              AI 访谈澄清
+            </button>
+            <button
+              type="button"
+              className="button button--ghost"
+              onClick={() => navigate("/inbox")}
+            >
+              <ArrowLeft size={16} />
+              回任务收集
+            </button>
+          </>
         }
       />
 

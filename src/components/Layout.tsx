@@ -26,10 +26,16 @@ const navItems = [
   { path: "/", label: "首页", shortLabel: "首页", icon: House },
   { path: "/inbox", label: "任务收集", shortLabel: "收集", icon: Inbox },
   { path: "/clarify", label: "任务澄清", shortLabel: "澄清", icon: ListFilter },
+  { path: "/ai-clarify", label: "AI 访谈澄清", shortLabel: "AI澄清", icon: Sparkles },
+  { path: "/ai-plan", label: "AI 今日规划", shortLabel: "AI规划", icon: CalendarCheck },
   { path: "/start", label: "启动模式", shortLabel: "启动", icon: Play },
   { path: "/rescue", label: "救援模式", shortLabel: "救援", icon: LifeBuoy },
   { path: "/methods", label: "方法库", shortLabel: "方法", icon: BookOpen }
 ];
+
+const mobileNavItems = navItems.filter((item) =>
+  ["/", "/inbox", "/clarify", "/start", "/rescue"].includes(item.path)
+);
 
 export function Layout({ children }: PropsWithChildren) {
   const { location, navigate } = useRouter();
@@ -203,7 +209,7 @@ export function Layout({ children }: PropsWithChildren) {
       </div>
 
       <nav className="mobile-nav" aria-label="移动端导航">
-        {navItems.slice(0, 5).map((item) => {
+        {mobileNavItems.map((item) => {
           const Icon = item.icon;
           const active =
             item.path === "/"

@@ -216,6 +216,8 @@ function destinationForPage(page: Page) {
     home: "/",
     inbox: "/inbox",
     task_clarifier: "/clarify",
+    ai_clarifier: "/ai-clarify",
+    ai_planner: "/ai-plan",
     start_mode: "/start",
     rescue_mode: "/rescue",
     method_library: null

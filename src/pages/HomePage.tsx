@@ -61,6 +61,8 @@ export function HomePage() {
   const { location, navigate } = useRouter();
   const {
     tasks,
+    dailyPlan,
+    clearDailyPlan,
     markToday,
     removeToday,
     completeTask,
@@ -171,6 +173,14 @@ export function HomePage() {
             <button
               type="button"
               className="button button--secondary"
+              onClick={() => navigate("/ai-plan")}
+            >
+              <Sparkles size={16} />
+              AI 规划今天
+            </button>
+            <button
+              type="button"
+              className="button button--secondary"
               onClick={() => navigate("/inbox")}
             >
               <CalendarPlus size={16} />
@@ -252,6 +262,23 @@ export function HomePage() {
             撤销
           </button>
         </div>
+      ) : null}
+
+      {dailyPlan ? (
+        <section className="daily-plan-banner">
+          <div>
+            <span className="status-label">AI 今日计划</span>
+            <strong>{dailyPlan.start_time}–{dailyPlan.end_time}</strong>
+            <p>{dailyPlan.summary}</p>
+          </div>
+          <button
+            type="button"
+            className="button button--ghost button--compact"
+            onClick={clearDailyPlan}
+          >
+            清除计划
+          </button>
+        </section>
       ) : null}
 
       {openTasks.length === 0 ? (

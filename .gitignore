@@ -7,3 +7,4 @@ dist
 .tools/
 cloudbaserc.local.json
 *.log
+*.tsbuildinfo

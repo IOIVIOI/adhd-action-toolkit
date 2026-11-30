@@ -1,6 +1,6 @@
 # 项目开发说明（Codex 自动读取本文件）
 
-本目录是「成人 ADHD 自助网站（ADHD Action Toolkit）」——把 CBT 应对方法做成**确定性交互工具**，AI 只做一层路由判断，**不是聊天机器人**。
+本目录是「成人 ADHD 自助网站（ADHD Action Toolkit）」——把 CBT 应对方法做成**确定性交互工具**。AI 可以做受控的多轮任务澄清和每日计划访谈，但不是开放式闲聊机器人。
 
 ## 开发前必读（按顺序）
 1. `README.md`（重点 "# Codex Start Here"）
@@ -16,7 +16,7 @@ Vite + React + TypeScript；状态 React Context；持久化 localStorage；方�
 **红线**：不引后端、不做账号、不上 Next.js/SSR、不引重型状态库/组件库。
 
 ## 硬约束（必须遵守）
-- **不做聊天机器人**：AI 只返回结构化 JSON（`intent / problem_state / method / action`）。
+- **允许受控访谈，不做开放闲聊**：任务澄清最多 4 轮、每日计划最多 3–5 轮；AI 每轮只返回结构化 JSON，最终结果必须进入现有 Task / DailyPlan 数据。
 - **医疗红线**：诊断 / 用药 / 剂量 / 副作用 → 只显示"建议咨询医师"转介，绝不给建议。
 - **危机 / 深层心理信号** → 只转介，不给建议。
 - **文案无羞耻口吻**（"应对偏移了，可以恢复"，不用"你又失败了"）。
@@ -24,7 +24,7 @@ Vite + React + TypeScript；状态 React Context；持久化 localStorage；方�
 - **不新增需求外功能**（不做账号/社交/游戏化/推送轰炸）。
 
 ## 开发顺序
-数据层（Task/Method/Session）→ Inbox + Home → Task Clarifier → Start Mode → Method Library → Rescue Mode → 最后接 AI（DeepSeek `deepseek-chat`，核心流程无 AI 也要能跑）。
+数据层（Task/Method/Session/DailyPlan）→ Inbox + Home → Task Clarifier → AI 访谈澄清 → Start Mode → Method Library → Rescue Mode → AI 每日规划。核心流程无 AI 时仍可手动完成。
 
 ## 完成标准
 跑通 docs/08 末尾 9 步验收脚本；每步无 AI 也能走通；刷新后数据仍在（localStorage）。

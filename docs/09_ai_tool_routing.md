@@ -167,6 +167,15 @@
 
 ## 四、AI 函数契约（已定 DeepSeek，契约本身 provider 无关）
 
+## 受控多轮访谈扩展
+
+路由之外新增两个受控访谈能力：
+
+- **任务澄清访谈**：最多 4 轮，每轮只问一个问题；结束时返回 `clarified_title / clarified_action / criteria / start_cue / stop_point / steps`。
+- **每日计划访谈**：默认 1 个锚点、最多 3 个主任务、硬上限 5 个；返回时间块、缓冲、备用动作和复盘点。
+
+两者仍然只接受结构化 JSON。不开放自由聊天，不新增医疗建议，不编造任务或课程要求。
+
 > AI 供应商已定：**DeepSeek（`deepseek-chat`）**。API 是 OpenAI 兼容格式，`callModel` 走 DeepSeek 端点；之后想换供应商也只改 `callModel` 一行，不改调用方。
 
 ### 唯一 AI 入口函数

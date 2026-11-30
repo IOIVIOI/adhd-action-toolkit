@@ -25,6 +25,8 @@ const pageByPath: Record<string, Page> = {
   "/": "home",
   "/inbox": "inbox",
   "/clarify": "task_clarifier",
+  "/ai-clarify": "ai_clarifier",
+  "/ai-plan": "ai_planner",
   "/start": "start_mode",
   "/rescue": "rescue_mode",
   "/methods": "method_library"

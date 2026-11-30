@@ -2,6 +2,8 @@ export type Page =
   | "home"
   | "inbox"
   | "task_clarifier"
+  | "ai_clarifier"
+  | "ai_planner"
   | "start_mode"
   | "rescue_mode"
   | "method_library";
@@ -47,6 +49,29 @@ export interface Task {
   page_origin: Page;
   steps: ClarificationStep[];
   resume_action?: string;
+  completion_criteria?: string;
+  start_cue?: string;
+  stop_point?: string;
+  ai_meta?: {
+    generated_at: string;
+    model: string;
+    transcript_turns: number;
+    assumptions: string[];
+    unknowns: string[];
+  };
+}
+
+export interface DailyPlan {
+  date: string;
+  anchor_task_id: string | null;
+  optional_task_ids: string[];
+  start_time: string;
+  end_time: string;
+  buffer_minutes: number;
+  review_time: string;
+  fallback_action: string;
+  summary: string;
+  created_at: string;
 }
 
 export type SessionMode = "clarify" | "start" | "rescue";
@@ -113,7 +138,9 @@ export type RouteAction =
   | "open_four_quadrant"
   | "start_timer"
   | "create_task"
-  | "show_method";
+  | "show_method"
+  | "open_ai_clarifier"
+  | "open_ai_planner";
 
 export interface RouteResult {
   input: string;

@@ -9,6 +9,7 @@ import {
 import { createId } from "../lib/id";
 import type {
   ClarificationStep,
+  DailyPlan,
   Page,
   Session,
   SessionMode,
@@ -22,6 +23,7 @@ const STORAGE_KEY = "adhd_action_toolkit_v1";
 interface StoredState {
   tasks: Task[];
   sessions: Session[];
+  dailyPlan: DailyPlan | null;
 }
 
 interface AppContextValue extends StoredState {
@@ -41,6 +43,8 @@ interface AppContextValue extends StoredState {
     action: string,
     steps: ClarificationStep[]
   ) => void;
+  saveDailyPlan: (plan: DailyPlan) => void;
+  clearDailyPlan: () => void;
   startSession: (taskId: string, mode: SessionMode, methodId: string) => string;
   finishSession: (
     sessionId: string,
@@ -52,7 +56,7 @@ interface AppContextValue extends StoredState {
 const AppContext = createContext<AppContextValue | null>(null);
 
 function emptyState(): StoredState {
-  return { tasks: [], sessions: [] };
+  return { tasks: [], sessions: [], dailyPlan: null };
 }
 
 function readState(): StoredState {
@@ -61,7 +65,8 @@ function readState(): StoredState {
   const parsed = JSON.parse(raw) as Partial<StoredState>;
   return {
     tasks: Array.isArray(parsed.tasks) ? parsed.tasks : [],
-    sessions: Array.isArray(parsed.sessions) ? parsed.sessions : []
+    sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
+    dailyPlan: parsed.dailyPlan ?? null
   };
 }
 
@@ -181,6 +186,12 @@ export function AppProvider({ children }: PropsWithChildren) {
           resume_action: undefined,
           linked_method_ids: nextMethods
         });
+      },
+      saveDailyPlan: (plan) => {
+        setState((current) => ({ ...current, dailyPlan: plan }));
+      },
+      clearDailyPlan: () => {
+        setState((current) => ({ ...current, dailyPlan: null }));
       },
       startSession: (taskId, mode, methodId) => {
         const sessionId = createId("session");
