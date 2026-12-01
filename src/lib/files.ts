@@ -72,7 +72,9 @@ export async function extractAttachment(file: File): Promise<ExtractedAttachment
     throw new Error("单个附件请控制在 10 MB 以内");
   }
   const dataBase64 = await fileToBase64(file);
-  const response = await fetch("/api/files/extract", {
+  const endpoint =
+    import.meta.env.VITE_FILES_EXTRACT_URL || "/api/files/extract";
+  const response = await fetch(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({

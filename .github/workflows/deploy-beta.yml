@@ -69,16 +69,24 @@ jobs:
           tcb fn deploy deepseek \
             --config-file cloudbaserc.ci.json \
             -e "$CLOUDBASE_ENV_ID" \
-            --force \
-            --httpFn \
-            --path /api/deepseek/chat/completions
+            --force
           tcb fn deploy files-extract \
             --config-file cloudbaserc.ci.json \
             -e "$CLOUDBASE_ENV_ID" \
             --force \
-            --httpFn \
-            --path /api/files/extract \
             --install-dependency false
+
+      - name: Ensure shared function routes
+        if: ${{ inputs.deploy_functions }}
+        env:
+          CLOUDBASE_ENV_ID: ${{ secrets.CLOUDBASE_ENV_ID }}
+        run: |
+          if ! tcb service list -p /api/deepseek -e "$CLOUDBASE_ENV_ID" --json | jq -e '.data | length > 0' > /dev/null; then
+            tcb service create -p /api/deepseek -f deepseek -e "$CLOUDBASE_ENV_ID"
+          fi
+          if ! tcb service list -p /api/files/extract -e "$CLOUDBASE_ENV_ID" --json | jq -e '.data | length > 0' > /dev/null; then
+            tcb service create -p /api/files/extract -f files-extract -e "$CLOUDBASE_ENV_ID"
+          fi
 
       - name: Deploy beta hosting
         env:
@@ -87,7 +95,6 @@ jobs:
           tcb hosting deploy ./dist-beta /beta \
             -e "$CLOUDBASE_ENV_ID" \
             --safe \
-            --verify \
             --entry index.html
 
       - name: Beta health check

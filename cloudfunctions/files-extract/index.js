@@ -3,8 +3,21 @@ const pdfParse = require("pdf-parse/lib/pdf-parse.js");
 const mammoth = require("mammoth");
 
 const MAX_TEXT = 30000;
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type",
+  "Access-Control-Max-Age": "86400"
+};
 
 exports.main = async (event) => {
+  if ((event.httpMethod ?? "POST") === "OPTIONS") {
+    return {
+      statusCode: 204,
+      headers: corsHeaders,
+      body: ""
+    };
+  }
   if ((event.httpMethod ?? "POST") !== "POST") return response(405, { error: "Method Not Allowed" });
   try {
     const body = parseBody(event);
@@ -57,7 +70,10 @@ function parseBody(event) {
 function response(statusCode, body) {
   return {
     statusCode,
-    headers: { "Content-Type": "application/json; charset=utf-8" },
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      ...corsHeaders
+    },
     body: JSON.stringify(body)
   };
 }

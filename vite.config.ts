@@ -91,6 +91,9 @@ export default defineConfig(({ mode }) => {
     ).process?.env ?? {};
   const deepseekKey =
     runtimeEnv.DEEPSEEK_API_KEY?.trim() || env.DEEPSEEK_API_KEY?.trim();
+  const aiEnabled =
+    Boolean(deepseekKey) ||
+    env.VITE_AI_ENABLED?.trim().toLowerCase() === "true";
 
   const deepseekProxy = {
     "/api/deepseek": {
@@ -145,7 +148,7 @@ export default defineConfig(({ mode }) => {
       })
     ],
     define: {
-      __DEEPSEEK_ENABLED__: JSON.stringify(Boolean(deepseekKey))
+      __DEEPSEEK_ENABLED__: JSON.stringify(aiEnabled)
     },
     server: {
       port: 4173,

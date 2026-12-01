@@ -1,8 +1,22 @@
 const upstreamUrl = "https://api.deepseek.com/chat/completions";
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type",
+  "Access-Control-Max-Age": "86400"
+};
 
 exports.main = async (event) => {
   const method =
     event.httpMethod ?? event.requestContext?.httpMethod ?? "POST";
+
+  if (method === "OPTIONS") {
+    return {
+      statusCode: 204,
+      headers: corsHeaders,
+      body: ""
+    };
+  }
 
   if (method !== "POST") {
     return response(405, { error: "Method Not Allowed" });
@@ -27,7 +41,8 @@ exports.main = async (event) => {
       statusCode: upstream.status,
       headers: {
         "Content-Type":
-          upstream.headers.get("content-type") ?? "application/json"
+          upstream.headers.get("content-type") ?? "application/json",
+        ...corsHeaders
       },
       body: await upstream.text()
     };
@@ -50,7 +65,8 @@ function response(statusCode, body) {
   return {
     statusCode,
     headers: {
-      "Content-Type": "application/json; charset=utf-8"
+      "Content-Type": "application/json; charset=utf-8",
+      ...corsHeaders
     },
     body: JSON.stringify(body)
   };
