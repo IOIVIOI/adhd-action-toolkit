@@ -17,7 +17,7 @@ import {
   type InterviewMessage
 } from "../lib/interview";
 import { useRouter } from "../router";
-import type { ClarificationStep } from "../types";
+import type { ClarificationStep, TaskNode } from "../types";
 
 type SpeechRecognitionLike = {
   lang: string;
@@ -45,6 +45,8 @@ export function AIClarifierPage() {
   const [messages, setMessages] = useState<InterviewMessage[]>([]);
   const [question, setQuestion] = useState<ClarifyQuestion | null>(null);
   const [ready, setReady] = useState<ClarifyReady | null>(null);
+  const [tree, setTree] = useState<TaskNode[]>([]);
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [answer, setAnswer] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -53,6 +55,7 @@ export function AIClarifierPage() {
   const startedRef = useRef(false);
 
   const turnCount = messages.filter((message) => message.role === "user").length;
+  const selectedNode = tree.find((node) => node.id === selectedNodeId) ?? null;
 
   useEffect(() => {
     if (!selectedTask || startedRef.current) return;
@@ -70,7 +73,11 @@ export function AIClarifierPage() {
       turn: 1
     })
       .then((result) => {
-        if (result.status === "ready") setReady(result);
+        if (result.status === "ready") {
+          setReady(result);
+          setTree(result.task_tree);
+          setSelectedNodeId(result.current_node_id);
+        }
         else {
           setQuestion(result);
           setMessages((current) => [
@@ -103,12 +110,40 @@ export function AIClarifierPage() {
       });
       if (result.status === "ready") {
         setReady(result);
+        setTree(result.task_tree);
+        setSelectedNodeId(result.current_node_id);
       } else {
         setQuestion(result);
         setMessages((current) => [
           ...current,
           { role: "assistant", content: result.message }
         ]);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "AI 暂时不可用");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const generateNow = async () => {
+    if (!selectedTask || loading || ready) return;
+    setQuestion(null);
+    setLoading(true);
+    setError("");
+    try {
+      const result = await clarifyInterviewTurn({
+        taskText: selectedTask.raw_text,
+        location: locationText,
+        materials,
+        messages,
+        turn: turnCount,
+        forceReady: true
+      });
+      if (result.status === "ready") {
+        setReady(result);
+        setTree(result.task_tree);
+        setSelectedNodeId(result.current_node_id);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "AI 暂时不可用");
@@ -162,14 +197,16 @@ export function AIClarifierPage() {
       .map((text) => ({ id: createId("step"), text, done: false }));
     saveClarification(
       selectedTask.id,
-      ready.clarified_title,
-      ready.clarified_action,
+      selectedNode?.title || ready.clarified_title,
+      selectedNode?.action || ready.clarified_action,
       steps
     );
     updateTask(selectedTask.id, {
       completion_criteria: ready.criteria,
       start_cue: ready.start_cue,
       stop_point: ready.stop_point,
+      task_tree: tree,
+      selected_node_id: selectedNodeId ?? ready.current_node_id,
       linked_method_ids: Array.from(
         new Set([...selectedTask.linked_method_ids, "B01", "B02"])
       ),
@@ -184,13 +221,20 @@ export function AIClarifierPage() {
     navigate(`/start?taskId=${selectedTask.id}&saved=1`);
   };
 
+  const updateSelectedNode = (patch: Partial<TaskNode>) => {
+    if (!selectedNodeId) return;
+    setTree((current) =>
+      current.map((node) => (node.id === selectedNodeId ? { ...node, ...patch } : node))
+    );
+  };
+
   if (!selectedTask) {
     return (
       <>
         <PageHeader
           eyebrow="AI 任务访谈"
           title="聊清楚，再开始"
-          description="AI 只问必要问题，最多 4 轮，最后给一个当前动作。"
+          description="AI 按任务复杂度持续提问，最后生成任务树和当前动作。"
         />
         <Section title="选择要澄清的任务" description="原始文字不会改变。">
           {candidates.length === 0 ? (
@@ -260,14 +304,14 @@ export function AIClarifierPage() {
               <option>电脑和资料</option>
             </select>
           </label>
-          <p className="ai-limit-note">最多 4 轮。信息够了就直接给动作。</p>
+          <p className="ai-limit-note">不设固定轮数。信息足够后生成任务树，也可以随时要求先给最小版本。</p>
         </section>
 
         <section className="ai-chat-card">
           <div className="ai-chat-head">
             <Sparkles size={17} />
             <strong>AI 访谈</strong>
-            <span>{Math.min(turnCount, 4)}/4 轮</span>
+            <span>第 {turnCount} 轮 · 自适应访谈</span>
           </div>
           <div className="ai-chat-log" aria-live="polite">
             {messages.map((message, index) => (
@@ -324,14 +368,53 @@ export function AIClarifierPage() {
                   发送
                 </button>
               </div>
+              <button type="button" className="text-button" onClick={generateNow}>
+                先给我任务树和最小动作
+              </button>
             </div>
           ) : null}
 
           {ready ? (
             <div className="ai-result-card">
-              <span className="status-label"><Check size={14} /> 已足够生成动作</span>
+              <span className="status-label"><Check size={14} /> 已生成任务树</span>
               <h2>{ready.clarified_title}</h2>
               <p className="ai-result-copy">{ready.clarified_action}</p>
+              <div className="task-tree-editor">
+                <span className="status-label">任务树</span>
+                {tree.map((node) => (
+                  <button
+                    key={node.id}
+                    type="button"
+                    className={`task-tree-node task-tree-node--${node.level} ${
+                      selectedNodeId === node.id ? "is-selected" : ""
+                    }`}
+                    onClick={() => setSelectedNodeId(node.id)}
+                  >
+                    <span>{node.level === "goal" ? "目标" : node.level === "deliverable" ? "交付物" : node.level === "work_package" ? "工作包" : "动作"}</span>
+                    <strong>{node.title}</strong>
+                  </button>
+                ))}
+                {selectedNode ? (
+                  <div className="task-tree-node-edit">
+                    <label className="field">
+                      <span>节点名称</span>
+                      <input
+                        value={selectedNode.title}
+                        onChange={(event) => updateSelectedNode({ title: event.target.value })}
+                      />
+                    </label>
+                    <label className="field">
+                      <span>动作</span>
+                      <textarea
+                        rows={2}
+                        value={selectedNode.action ?? ""}
+                        onChange={(event) => updateSelectedNode({ action: event.target.value })}
+                        placeholder="选中动作节点时可编辑"
+                      />
+                    </label>
+                  </div>
+                ) : null}
+              </div>
               <dl>
                 <div><dt>预计</dt><dd>{ready.minutes} 分钟</dd></div>
                 <div><dt>完成标准</dt><dd>{ready.criteria}</dd></div>

@@ -30,6 +30,22 @@ export interface ClarificationStep {
   done: boolean;
 }
 
+export interface TaskNode {
+  id: string;
+  parent_id: string | null;
+  level: "goal" | "deliverable" | "work_package" | "action";
+  title: string;
+  action?: string;
+  criteria?: string;
+  minutes?: number;
+  materials: string[];
+  start_cue?: string;
+  stop_point?: string;
+  dependencies: string[];
+  status: "todo" | "in_progress" | "done" | "deferred";
+  order: number;
+}
+
 export interface Task {
   id: string;
   raw_text: string;
@@ -52,6 +68,8 @@ export interface Task {
   completion_criteria?: string;
   start_cue?: string;
   stop_point?: string;
+  task_tree?: TaskNode[];
+  selected_node_id?: string;
   ai_meta?: {
     generated_at: string;
     model: string;
@@ -64,7 +82,9 @@ export interface Task {
 export interface DailyPlan {
   date: string;
   anchor_task_id: string | null;
+  anchor_node_id?: string | null;
   optional_task_ids: string[];
+  optional_node_ids?: string[];
   start_time: string;
   end_time: string;
   buffer_minutes: number;

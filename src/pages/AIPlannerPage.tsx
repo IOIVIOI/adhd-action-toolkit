@@ -36,6 +36,17 @@ export function AIPlannerPage() {
   const optionalTasks = (plan?.optional_task_ids ?? [])
     .map((id) => tasks.find((task) => task.id === id))
     .filter((task): task is NonNullable<typeof task> => Boolean(task));
+  const nodeMap = new Map(
+    tasks.flatMap((task) =>
+      (task.task_tree ?? []).map((node) => [node.id, node] as const)
+    )
+  );
+  const anchorNode = plan?.anchor_node_id
+    ? nodeMap.get(plan.anchor_node_id)
+    : null;
+  const optionalNodes = (plan?.optional_node_ids ?? [])
+    .map((id) => nodeMap.get(id))
+    .filter((node): node is NonNullable<typeof node> => Boolean(node));
 
   const generate = async () => {
     if (!candidates.length) {
@@ -169,19 +180,19 @@ export function AIPlannerPage() {
           <div className="plan-card">
             <div className="plan-anchor">
               <span>今日锚点</span>
-              <h2>{anchor ? taskActionLabel(anchor) : "今天先不安排锚点"}</h2>
-              <p>{anchor?.clarified_action || "先给锚点任务做一次澄清。"}</p>
+              <h2>{anchorNode?.title || (anchor ? taskActionLabel(anchor) : "今天先不安排锚点")}</h2>
+              <p>{anchorNode?.action || anchor?.clarified_action || "先给锚点任务做一次澄清。"}</p>
             </div>
             <div className="plan-time">
               <strong>{plan.start_time}–{plan.end_time}</strong>
               <span>之后留 {plan.buffer_minutes} 分钟缓冲</span>
             </div>
-            {optionalTasks.length ? (
+            {optionalNodes.length || optionalTasks.length ? (
               <div className="plan-optional">
                 <span>可选任务</span>
-                {optionalTasks.map((task) => (
-                  <p key={task.id}>{taskActionLabel(task)}</p>
-                ))}
+                {optionalNodes.length
+                  ? optionalNodes.map((node) => <p key={node.id}>{node.title}</p>)
+                  : optionalTasks.map((task) => <p key={task.id}>{taskActionLabel(task)}</p>)}
               </div>
             ) : null}
             <div className="plan-fallback">

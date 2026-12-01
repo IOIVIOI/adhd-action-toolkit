@@ -1,4 +1,4 @@
-import type { DailyPlan, Task } from "../types";
+import type { DailyPlan, Task, TaskNode } from "../types";
 
 export interface InterviewMessage {
   role: "user" | "assistant";
@@ -10,11 +10,15 @@ export interface ClarifyQuestion {
   message: string;
   options: string[];
   slot: string;
+  phase: "define" | "decompose" | "context" | "confirm";
+  progress: number;
 }
 
 export interface ClarifyReady {
   status: "ready";
   summary: string;
+  task_tree: TaskNode[];
+  current_node_id: string;
   clarified_title: string;
   clarified_action: string;
   minutes: number;
@@ -39,7 +43,9 @@ export interface PlanInterviewInput {
 
 export interface PlanInterviewResult {
   anchor_task_id: string | null;
+  anchor_node_id?: string | null;
   optional_task_ids: string[];
+  optional_node_ids?: string[];
   start_time: string;
   end_time: string;
   buffer_minutes: number;
@@ -94,17 +100,21 @@ export async function clarifyInterviewTurn(input: {
   materials: string;
   messages: InterviewMessage[];
   turn: number;
+  forceReady?: boolean;
 }): Promise<ClarifyTurn> {
   const transcript = input.messages
     .map((message) => `${message.role === "user" ? "用户" : "AI"}：${message.content}`)
     .join("\n");
-  const forcedReady = input.turn >= 4;
+  const forcedReady = Boolean(input.forceReady);
   const result = await callJson<ClarifyTurn>(
     [
       "你是 ADHD 自助网站中的任务澄清访谈器，不是开放聊天机器人。",
-      "目标：通过最少的问题，收集足够信息，生成一个现在能开始的当前动作。",
+      "目标：通过充分但有用的访谈，收集足够信息，生成树状任务结构和当前动作。",
       "每次只问一个问题，并提供 2–4 个可直接点选的回答。",
-      "最多 4 轮；第 4 轮必须给最终动作。",
+      "按阶段访谈：define 定义交付物与范围；decompose 拆解主要组成部分；context 确认材料/依赖/阻力；confirm 让用户确认。",
+      "问题数量由任务复杂度决定；不要因为轮数多而提前停止，也不要在信息不足时仓促给动作。",
+      "只有当交付物、范围、至少一个工作包、完成标准、开始线索和停点都足够清楚时，才返回 ready。",
+      "用户主动要求“先给我最小版本”时，可提前 ready，并把不确定内容写入 unknowns。",
       "不诊断 ADHD，不评价自律或人格，不编造课程要求。",
       "不确定的信息写入 unknowns。",
       "只返回 JSON，不返回 Markdown。"
@@ -119,10 +129,13 @@ export async function clarifyInterviewTurn(input: {
       transcript || "（还没有）",
       "",
       "question 结构：",
-      '{"status":"question","message":"只问一个问题","options":["选项1","选项2"],"slot":"deliverable|criteria|context|blocker|energy"}',
+      '{"status":"question","message":"只问一个问题","options":["选项1","选项2"],"slot":"deliverable|scope|components|dependencies|criteria|materials|blocker|energy","phase":"define|decompose|context|confirm","progress":0-100}',
       "ready 结构：",
-      '{"status":"ready","summary":"我理解的是……","clarified_title":"","clarified_action":"","minutes":5,"criteria":"","materials":[],"start_cue":"","stop_point":"","steps":[],"assumptions":[],"unknowns":[]}',
-      "动作必须是动词开头；criteria 必须可见；minutes 2–10。"
+      '{"status":"ready","summary":"我理解的是……","task_tree":[{"id":"n1","parent_id":null,"level":"goal|deliverable|work_package|action","title":"","action":"","criteria":"","minutes":5,"materials":[],"start_cue":"","stop_point":"","dependencies":[],"status":"todo","order":1}],"current_node_id":"n2","clarified_title":"","clarified_action":"","minutes":5,"criteria":"","materials":[],"start_cue":"","stop_point":"","steps":[],"assumptions":[],"unknowns":[]}',
+      "任务树必须是层级结构：goal → deliverable → work_package → action。当前动作必须是 action 节点。",
+      "除去极简单任务外，每个 work_package 至少应有 1–3 个 action 子节点；不能只列工作包后直接跳到一个与层级无关的当前动作。",
+      "即使强制提前 ready，也要保留完整工作包结构，并给至少一个工作包补出可执行 action 节点。",
+      "动作必须是动词开头；criteria 必须可见；minutes 2–15。"
     ].join("\n")
   );
   validateClarifyTurn(result);
@@ -138,15 +151,49 @@ function validateClarifyTurn(result: ClarifyTurn) {
     ) {
       throw new Error("AI 提问格式不完整");
     }
+    if (!["define", "decompose", "context", "confirm"].includes(result.phase)) {
+      result.phase = "define";
+    }
+    result.progress = Math.max(0, Math.min(100, Number(result.progress) || 0));
     return;
   }
   if (
     !result.clarified_title ||
     !result.clarified_action ||
     !result.criteria ||
-    !Array.isArray(result.steps)
+    !Array.isArray(result.steps) ||
+    !Array.isArray(result.task_tree) ||
+    !result.current_node_id
   ) {
     throw new Error("AI 澄清结果格式不完整");
+  }
+  const tree = result.task_tree as unknown[];
+  result.task_tree = tree
+    .filter((node): node is Record<string, unknown> => Boolean(node && typeof node === "object"))
+    .map((node, index) => ({
+      id: String(node.id ?? `n${index + 1}`),
+      parent_id: node.parent_id ? String(node.parent_id) : null,
+      level: ["goal", "deliverable", "work_package", "action"].includes(String(node.level))
+        ? (String(node.level) as TaskNode["level"])
+        : "work_package",
+      title: String(node.title ?? ""),
+      action: node.action ? String(node.action) : undefined,
+      criteria: node.criteria ? String(node.criteria) : undefined,
+      minutes: node.minutes ? Number(node.minutes) : undefined,
+      materials: Array.isArray(node.materials) ? node.materials.map(String) : [],
+      start_cue: node.start_cue ? String(node.start_cue) : undefined,
+      stop_point: node.stop_point ? String(node.stop_point) : undefined,
+      dependencies: Array.isArray(node.dependencies) ? node.dependencies.map(String) : [],
+      status: ["todo", "in_progress", "done", "deferred"].includes(String(node.status))
+        ? (String(node.status) as TaskNode["status"])
+        : "todo",
+      order: Number(node.order) || index + 1
+    }))
+    .filter((node) => node.title);
+  if (!result.task_tree.length) throw new Error("AI 没有生成任务树");
+  if (!result.task_tree.some((node) => node.id === result.current_node_id)) {
+    result.current_node_id = result.task_tree.find((node) => node.level === "action")?.id ??
+      result.task_tree[result.task_tree.length - 1].id;
   }
   const rawSteps: unknown[] = result.steps;
   result.steps = rawSteps
@@ -178,7 +225,17 @@ export async function planDayWithAI(
     clarified_action: task.clarified_action,
     status: task.status,
     priority: task.priority,
-    is_today: task.is_today
+    is_today: task.is_today,
+    work_packages: (task.task_tree ?? [])
+      .filter((node) => node.level === "work_package" || node.level === "action")
+      .map((node) => ({
+        id: node.id,
+        title: node.title,
+        action: node.action,
+        minutes: node.minutes,
+        dependencies: node.dependencies,
+        status: node.status
+      }))
   }));
   const result = await callJson<PlanInterviewResult>(
     [
@@ -197,7 +254,7 @@ export async function planDayWithAI(
       JSON.stringify(taskSummary, null, 2),
       "",
       "返回结构：",
-      '{"anchor_task_id":"任务id或null","optional_task_ids":[],"start_time":"10:00","end_time":"10:25","buffer_minutes":15,"review_time":"20:00","fallback_action":"只做2分钟的动作","summary":"今天的安排原则"}'
+      '{"anchor_task_id":"任务id或null","anchor_node_id":"工作包id或null","optional_task_ids":[],"optional_node_ids":[],"start_time":"10:00","end_time":"10:25","buffer_minutes":15,"review_time":"20:00","fallback_action":"只做2分钟的动作","summary":"今天的安排原则"}'
     ].join("\n")
   );
   const validIds = new Set(input.tasks.map((task) => task.id));
@@ -208,6 +265,16 @@ export async function planDayWithAI(
   result.optional_task_ids = Array.isArray(result.optional_task_ids)
     ? result.optional_task_ids.filter((id) => validIds.has(id)).slice(0, 4)
     : [];
+  const validNodeIds = new Set(
+    input.tasks.flatMap((task) => (task.task_tree ?? []).map((node) => node.id))
+  );
+  result.anchor_node_id =
+    result.anchor_node_id && validNodeIds.has(result.anchor_node_id)
+      ? result.anchor_node_id
+      : null;
+  result.optional_node_ids = Array.isArray(result.optional_node_ids)
+    ? result.optional_node_ids.filter((id) => validNodeIds.has(id)).slice(0, 4)
+    : [];
   result.buffer_minutes = Math.max(5, Number(result.buffer_minutes) || 15);
   result.summary = result.summary || "今天只保证一个锚点，其余留有余量。";
   return result;
@@ -217,7 +284,9 @@ export function toDailyPlan(result: PlanInterviewResult): DailyPlan {
   return {
     date: new Date().toISOString().slice(0, 10),
     anchor_task_id: result.anchor_task_id,
+    anchor_node_id: result.anchor_node_id ?? null,
     optional_task_ids: result.optional_task_ids,
+    optional_node_ids: result.optional_node_ids ?? [],
     start_time: result.start_time,
     end_time: result.end_time,
     buffer_minutes: result.buffer_minutes,
