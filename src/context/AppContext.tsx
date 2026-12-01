@@ -32,6 +32,7 @@ interface AppContextValue extends StoredState {
   createTask: (rawText: string, pageOrigin?: Page) => Task | null;
   updateTask: (taskId: string, patch: Partial<Task>) => void;
   deleteTask: (taskId: string) => void;
+  restoreTask: (task: Task) => void;
   markToday: (taskId: string) => { ok: boolean; message?: string };
   removeToday: (taskId: string) => void;
   completeTask: (taskId: string) => void;
@@ -146,6 +147,14 @@ export function AppProvider({ children }: PropsWithChildren) {
           ...current,
           tasks: current.tasks.filter((task) => task.id !== taskId),
           sessions: current.sessions.filter((session) => session.task_id !== taskId)
+        }));
+      },
+      restoreTask: (task) => {
+        setState((current) => ({
+          ...current,
+          tasks: current.tasks.some((item) => item.id === task.id)
+            ? current.tasks
+            : [task, ...current.tasks]
         }));
       },
       markToday: (taskId) => {

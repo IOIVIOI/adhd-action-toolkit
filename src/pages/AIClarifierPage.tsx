@@ -4,7 +4,9 @@ import {
   Check,
   Mic,
   MicOff,
-  Sparkles
+  Paperclip,
+  Sparkles,
+  X
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PageHeader, Section } from "../components/ui";
@@ -12,10 +14,18 @@ import { useApp } from "../context/AppContext";
 import { createId } from "../lib/id";
 import {
   clarifyInterviewTurn,
+  refineWorkPackage,
   type ClarifyQuestion,
   type ClarifyReady,
   type InterviewMessage
 } from "../lib/interview";
+import {
+  deleteAttachmentText,
+  extractAttachment,
+  loadAttachmentText,
+  saveAttachmentText,
+  type ExtractedAttachment
+} from "../lib/files";
 import { useRouter } from "../router";
 import type { ClarificationStep, TaskNode } from "../types";
 
@@ -29,6 +39,13 @@ type SpeechRecognitionLike = {
   onend: (() => void) | null;
   onerror: (() => void) | null;
 };
+
+const PHASES = [
+  { key: "define", label: "定义任务" },
+  { key: "decompose", label: "拆解结构" },
+  { key: "context", label: "适配场景" },
+  { key: "confirm", label: "确认任务树" }
+] as const;
 
 export function AIClarifierPage() {
   const { location, navigate } = useRouter();
@@ -51,15 +68,37 @@ export function AIClarifierPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [listening, setListening] = useState(false);
+  const [mode, setMode] = useState<"quick" | "deep" | null>(null);
+  const [attachments, setAttachments] = useState<ExtractedAttachment[]>([]);
+  const [attachmentLoading, setAttachmentLoading] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
-  const startedRef = useRef(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const saved = selectedTask?.attachments ?? [];
+    if (!saved.length) return;
+    let cancelled = false;
+    Promise.all(
+      saved.map(async (attachment) => ({
+        ...attachment,
+        text: await loadAttachmentText(attachment.id)
+      }))
+    ).then((loaded) => {
+      if (!cancelled) setAttachments(loaded);
+    }).catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedTask?.id]);
 
   const turnCount = messages.filter((message) => message.role === "user").length;
   const selectedNode = tree.find((node) => node.id === selectedNodeId) ?? null;
+  const progress = ready ? 100 : question?.progress ?? Math.min(20 + turnCount * 8, 85);
+  const currentPhase = ready ? "confirm" : question?.phase ?? "define";
 
-  useEffect(() => {
-    if (!selectedTask || startedRef.current) return;
-    startedRef.current = true;
+  const startInterview = async (selectedMode: "quick" | "deep") => {
+    if (!selectedTask || loading) return;
+    setMode(selectedMode);
     const initialMessages: InterviewMessage[] = [
       { role: "user", content: selectedTask.raw_text }
     ];
@@ -70,15 +109,16 @@ export function AIClarifierPage() {
       location: locationText,
       materials,
       messages: initialMessages,
-      turn: 1
+      turn: 1,
+      mode: selectedMode,
+      attachments
     })
       .then((result) => {
         if (result.status === "ready") {
           setReady(result);
           setTree(result.task_tree);
           setSelectedNodeId(result.current_node_id);
-        }
-        else {
+        } else {
           setQuestion(result);
           setMessages((current) => [
             ...current,
@@ -88,11 +128,36 @@ export function AIClarifierPage() {
       })
       .catch((err: Error) => setError(err.message))
       .finally(() => setLoading(false));
-  }, [selectedTask, locationText, materials]);
+  };
+
+  const addAttachments = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setAttachmentLoading(true);
+    setError("");
+    try {
+      const next: ExtractedAttachment[] = [];
+      for (const file of Array.from(files)) {
+        const extracted = await extractAttachment(file);
+        await saveAttachmentText(extracted);
+        next.push(extracted);
+      }
+      setAttachments((current) => [...current, ...next]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "附件读取失败");
+    } finally {
+      setAttachmentLoading(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
+
+  const removeAttachment = async (id: string) => {
+    setAttachments((current) => current.filter((item) => item.id !== id));
+    await deleteAttachmentText(id).catch(() => undefined);
+  };
 
   const sendAnswer = async (value: string) => {
     const text = value.trim();
-    if (!selectedTask || !text || loading || ready) return;
+    if (!selectedTask || !text || loading || ready || !mode) return;
     const userMessage: InterviewMessage = { role: "user", content: text };
     const nextMessages = [...messages, userMessage];
     setMessages(nextMessages);
@@ -106,7 +171,9 @@ export function AIClarifierPage() {
         location: locationText,
         materials,
         messages: nextMessages,
-        turn: turnCount + 1
+        turn: turnCount + 1,
+        mode,
+        attachments
       });
       if (result.status === "ready") {
         setReady(result);
@@ -127,7 +194,7 @@ export function AIClarifierPage() {
   };
 
   const generateNow = async () => {
-    if (!selectedTask || loading || ready) return;
+    if (!selectedTask || loading || ready || !mode) return;
     setQuestion(null);
     setLoading(true);
     setError("");
@@ -138,7 +205,9 @@ export function AIClarifierPage() {
         materials,
         messages,
         turn: turnCount,
-        forceReady: true
+        forceReady: true,
+        mode,
+        attachments
       });
       if (result.status === "ready") {
         setReady(result);
@@ -147,6 +216,30 @@ export function AIClarifierPage() {
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "AI 暂时不可用");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const refineSelectedNode = async () => {
+    if (!selectedTask || !ready || !selectedNodeId || loading || !mode) return;
+    setLoading(true);
+    setError("");
+    try {
+      const result = await refineWorkPackage({
+        taskText: selectedTask.raw_text,
+        location: locationText,
+        materials,
+        taskTree: tree,
+        nodeId: selectedNodeId,
+        mode,
+        attachments
+      });
+      setReady(result);
+      setTree(result.task_tree);
+      setSelectedNodeId(result.current_node_id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "细化失败");
     } finally {
       setLoading(false);
     }
@@ -190,7 +283,7 @@ export function AIClarifierPage() {
     setListening(false);
   };
 
-  const acceptResult = () => {
+  const acceptResult = (startNow = false) => {
     if (!selectedTask || !ready) return;
     const steps: ClarificationStep[] = ready.steps
       .filter((text) => text.trim())
@@ -207,6 +300,14 @@ export function AIClarifierPage() {
       stop_point: ready.stop_point,
       task_tree: tree,
       selected_node_id: selectedNodeId ?? ready.current_node_id,
+      attachments: attachments.map((attachment) => ({
+        id: attachment.id,
+        name: attachment.name,
+        mime: attachment.mime,
+        size: attachment.size,
+        excerpt: attachment.excerpt,
+        truncated: attachment.truncated
+      })),
       linked_method_ids: Array.from(
         new Set([...selectedTask.linked_method_ids, "B01", "B02"])
       ),
@@ -218,7 +319,7 @@ export function AIClarifierPage() {
         unknowns: ready.unknowns
       }
     });
-    navigate(`/start?taskId=${selectedTask.id}&saved=1`);
+    navigate(startNow ? `/start?taskId=${selectedTask.id}&saved=1` : "/inbox?clarified=1");
   };
 
   const updateSelectedNode = (patch: Partial<TaskNode>) => {
@@ -286,24 +387,36 @@ export function AIClarifierPage() {
       <div className="ai-interview-layout">
         <section className="ai-context-card">
           <span className="status-label">访谈场景</span>
-          <label className="field">
+          <div className="ai-context-group">
             <span>现在在哪里</span>
-            <select value={locationText} onChange={(event) => setLocationText(event.target.value)}>
-              <option>家</option>
-              <option>图书馆</option>
-              <option>教室</option>
-              <option>路上</option>
-            </select>
-          </label>
-          <label className="field">
+            <div className="ai-pill-row">
+              {["家", "图书馆", "教室", "路上"].map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  className={`ai-pill${locationText === option ? " is-selected" : ""}`}
+                  onClick={() => setLocationText(option)}
+                >
+                  {option}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="ai-context-group">
             <span>手边有什么</span>
-            <select value={materials} onChange={(event) => setMaterials(event.target.value)}>
-              <option>电脑</option>
-              <option>手机</option>
-              <option>纸笔</option>
-              <option>电脑和资料</option>
-            </select>
-          </label>
+            <div className="ai-pill-row">
+              {["电脑", "手机", "纸笔", "电脑和资料"].map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  className={`ai-pill${materials === option ? " is-selected" : ""}`}
+                  onClick={() => setMaterials(option)}
+                >
+                  {option}
+                </button>
+              ))}
+            </div>
+          </div>
           <p className="ai-limit-note">不设固定轮数。信息足够后生成任务树，也可以随时要求先给最小版本。</p>
         </section>
 
@@ -311,8 +424,78 @@ export function AIClarifierPage() {
           <div className="ai-chat-head">
             <Sparkles size={17} />
             <strong>AI 访谈</strong>
-            <span>第 {turnCount} 轮 · 自适应访谈</span>
+            <span>
+              {mode ? (mode === "quick" ? "快速模式" : "深挖模式") : "选择模式"}
+              {mode ? ` · 第 ${turnCount} 轮 · 信息 ${progress}%` : ""}
+            </span>
           </div>
+          <div className="ai-phase-stepper">
+            {PHASES.map((phase) => {
+              const currentIndex = PHASES.findIndex((item) => item.key === currentPhase);
+              const index = PHASES.findIndex((item) => item.key === phase.key);
+              return (
+                <span
+                  key={phase.key}
+                  className={
+                    index < currentIndex
+                      ? "is-complete"
+                      : index === currentIndex
+                        ? "is-current"
+                        : ""
+                  }
+                >
+                  {phase.label}
+                </span>
+              );
+            })}
+          </div>
+          <div className="ai-coverage">
+            <span style={{ width: `${progress}%` }} />
+          </div>
+          <div className="ai-attachment-bar">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,.docx,.txt,.md,.markdown,application/pdf,text/plain,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              multiple
+              hidden
+              onChange={(event) => addAttachments(event.target.files)}
+            />
+            <button
+              type="button"
+              className="button button--secondary button--compact"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={attachmentLoading}
+            >
+              <Paperclip size={15} />
+              {attachmentLoading ? "读取中…" : "添加附件"}
+            </button>
+            {attachments.map((attachment) => (
+              <span key={attachment.id} className="ai-attachment-chip">
+                <span title={attachment.excerpt}>{attachment.name}</span>
+                <button
+                  type="button"
+                  aria-label={`移除 ${attachment.name}`}
+                  onClick={() => removeAttachment(attachment.id)}
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            ))}
+          </div>
+          {!mode ? (
+            <div className="ai-mode-picker">
+              <button type="button" onClick={() => startInterview("quick")}>
+                <strong>快速整理</strong>
+                <span>约 5–8 个高价值问题，先生成任务树 v0</span>
+              </button>
+              <button type="button" onClick={() => startInterview("deep")}>
+                <strong>深入拆解</strong>
+                <span>可以继续追问，并按工作包逐层细化</span>
+              </button>
+            </div>
+          ) : null}
+          {mode ? (
           <div className="ai-chat-log" aria-live="polite">
             {messages.map((message, index) => (
               <div
@@ -324,11 +507,18 @@ export function AIClarifierPage() {
             ))}
             {loading ? <div className="ai-bubble ai-bubble--assistant">正在想下一个必要问题…</div> : null}
           </div>
+          ) : null}
 
           {error ? <p className="form-error">{error}</p> : null}
 
           {question && !loading ? (
             <div className="ai-answer-zone">
+              {question.checkpoint ? (
+                <div className="ai-checkpoint">
+                  <span>阶段小结</span>
+                  <p>{question.checkpoint}</p>
+                </div>
+              ) : null}
               <p className="ai-question">{question.message}</p>
               <div className="ai-options">
                 {question.options.map((option) => (
@@ -344,6 +534,7 @@ export function AIClarifierPage() {
               </div>
               <div className="ai-input-row">
                 <input
+                  className="glass-pill-input"
                   value={answer}
                   onChange={(event) => setAnswer(event.target.value)}
                   onKeyDown={(event) => {
@@ -424,9 +615,22 @@ export function AIClarifierPage() {
               {ready.unknowns.length ? (
                 <p className="ai-unknown">待确认：{ready.unknowns.join("；")}</p>
               ) : null}
-              <button type="button" className="button button--primary button--large" onClick={acceptResult}>
-                采用并去启动 <ArrowRight size={17} />
-              </button>
+              <div className="ai-result-actions">
+                <button
+                  type="button"
+                  className="button button--secondary"
+                  onClick={refineSelectedNode}
+                  disabled={!selectedNode || loading}
+                >
+                  继续细化选中节点
+                </button>
+                <button type="button" className="button button--primary button--large" onClick={() => acceptResult(false)}>
+                  保存任务树 <Check size={17} />
+                </button>
+                <button type="button" className="button button--secondary" onClick={() => acceptResult(true)}>
+                  保存并现在启动 <ArrowRight size={17} />
+                </button>
+              </div>
             </div>
           ) : null}
         </section>

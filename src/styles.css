@@ -3673,6 +3673,39 @@ button:active:not(:disabled) {
   line-height: 1.55;
 }
 
+.ai-context-group {
+  display: grid;
+  gap: 7px;
+}
+
+.ai-context-group > span {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ai-pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ai-pill {
+  min-height: 30px;
+  padding: 0 11px;
+  color: var(--text);
+  font-size: 11px;
+  background: rgba(255, 255, 255, 0.28);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-pill);
+}
+
+.ai-pill.is-selected {
+  color: var(--accent-dark);
+  background: var(--accent-soft);
+  border-color: rgba(47, 125, 246, 0.34);
+}
+
 .ai-chat-card {
   padding: 20px;
 }
@@ -3693,6 +3726,130 @@ button:active:not(:disabled) {
   margin-left: auto;
   color: var(--muted);
   font-size: 11px;
+}
+
+.ai-phase-stepper {
+  display: flex;
+  gap: 5px;
+  padding: 12px 0 8px;
+  overflow-x: auto;
+}
+
+.ai-phase-stepper span {
+  flex: 1 0 auto;
+  padding: 5px 9px;
+  color: var(--muted);
+  font-size: 10px;
+  text-align: center;
+  background: rgba(255, 255, 255, 0.2);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-pill);
+}
+
+.ai-phase-stepper .is-complete {
+  color: var(--success);
+  background: rgba(15, 159, 110, 0.08);
+}
+
+.ai-phase-stepper .is-current {
+  color: var(--accent-dark);
+  background: var(--accent-soft);
+  border-color: rgba(47, 125, 246, 0.34);
+}
+
+.ai-coverage {
+  height: 4px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.36);
+  border-radius: 999px;
+}
+
+.ai-coverage > span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent-blue), #62a0ff);
+  border-radius: inherit;
+  transition: width 220ms var(--ease-out);
+}
+
+.ai-mode-picker {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 18px 0 8px;
+}
+
+.ai-mode-picker button {
+  display: grid;
+  gap: 5px;
+  padding: 16px;
+  color: var(--text);
+  text-align: left;
+  background: rgba(255, 255, 255, 0.28);
+  border: 1px solid var(--glass-border);
+  border-radius: 16px;
+  backdrop-filter: blur(18px) saturate(145%);
+}
+
+.ai-mode-picker button:hover {
+  color: var(--accent-dark);
+  background: var(--accent-soft);
+  border-color: rgba(47, 125, 246, 0.34);
+}
+
+.ai-mode-picker strong {
+  font-size: 15px;
+}
+
+.ai-mode-picker span {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.ai-attachment-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 0 0;
+}
+
+.ai-attachment-chip {
+  display: inline-flex;
+  max-width: 260px;
+  min-height: 30px;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 11px;
+  color: var(--muted-strong);
+  font-size: 10px;
+  background: rgba(255, 255, 255, 0.32);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-pill);
+}
+
+.ai-attachment-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-attachment-chip > button {
+  display: grid;
+  width: 21px;
+  height: 21px;
+  padding: 0;
+  place-items: center;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+}
+
+.ai-attachment-chip > button:hover {
+  color: var(--danger);
+  background: var(--danger-soft);
 }
 
 .ai-chat-log {
@@ -3737,6 +3894,27 @@ button:active:not(:disabled) {
   line-height: 1.55;
 }
 
+.ai-checkpoint {
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  background: rgba(255, 255, 255, 0.28);
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+}
+
+.ai-checkpoint span {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.ai-checkpoint p {
+  margin-top: 3px;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
 .ai-options {
   display: flex;
   flex-wrap: wrap;
@@ -3753,6 +3931,15 @@ button:active:not(:disabled) {
 
 .ai-input-row input {
   min-width: 0;
+}
+
+.glass-pill-input {
+  min-height: 40px;
+  padding: 8px 15px;
+  background: rgba(255, 255, 255, 0.44);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-pill);
+  backdrop-filter: blur(18px) saturate(145%);
 }
 
 .icon-button.is-listening {
@@ -3799,6 +3986,11 @@ button:active:not(:disabled) {
   margin: 0;
   color: var(--text);
   font-size: 13px;
+}
+
+.ai-result-actions {
+  display: grid;
+  gap: 8px;
 }
 
 .ai-unknown {
@@ -4034,6 +4226,10 @@ button:active:not(:disabled) {
     grid-template-columns: 1fr;
   }
 
+  .ai-mode-picker {
+    grid-template-columns: 1fr;
+  }
+
   .ai-bubble {
     max-width: 96%;
   }
@@ -4041,5 +4237,81 @@ button:active:not(:disabled) {
   .ai-result-card dl > div {
     grid-template-columns: 1fr;
     gap: 2px;
+  }
+}
+
+.toast--undo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.inbox-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr auto;
+}
+
+.inbox-item.is-done .inbox-item__copy p {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.inbox-item__copy small {
+  display: block;
+  margin: 4px 0;
+  color: var(--muted-strong);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.inbox-editor {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 14px;
+  margin-top: 10px;
+  background: rgba(255, 255, 255, 0.3);
+  border: 1px solid var(--glass-border);
+  border-radius: 14px;
+}
+
+.inbox-editor .field:nth-child(1),
+.inbox-editor .field:nth-child(3) {
+  grid-column: 1 / -1;
+}
+
+.inbox-editor__actions {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 8px;
+}
+
+.inbox-editor select {
+  min-height: 40px;
+  padding: 8px 15px;
+  background: rgba(255, 255, 255, 0.44);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-pill);
+}
+
+.save-bar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .inbox-editor {
+    grid-template-columns: 1fr;
+  }
+
+  .inbox-editor .field {
+    grid-column: auto;
+  }
+
+  .inbox-editor__actions {
+    flex-direction: column;
   }
 }

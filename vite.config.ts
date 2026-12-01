@@ -1,6 +1,81 @@
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { extractFileText } from "./server/file-extract.js";
+
+function readJsonBody(request: IncomingMessage) {
+  return new Promise<Record<string, unknown>>((resolve, reject) => {
+    let body = "";
+    request.on("data", (chunk) => {
+      body += chunk;
+      if (body.length > 15 * 1024 * 1024) {
+        reject(new Error("文件请求过大"));
+        request.destroy();
+      }
+    });
+    request.on("end", () => {
+      try {
+        resolve(body ? JSON.parse(body) : {});
+      } catch {
+        reject(new Error("请求不是有效 JSON"));
+      }
+    });
+    request.on("error", reject);
+  });
+}
+
+function fileExtractMiddleware(
+  request: IncomingMessage,
+  response: ServerResponse
+) {
+  if (request.method !== "POST") {
+    response.statusCode = 405;
+    response.end("Method Not Allowed");
+    return;
+  }
+  readJsonBody(request)
+    .then((body) =>
+      extractFileText({
+        name: String(body.name ?? ""),
+        mime: String(body.mime ?? ""),
+        dataBase64: String(body.dataBase64 ?? "")
+      })
+    )
+    .then((result) => {
+      response.setHeader("Content-Type", "application/json; charset=utf-8");
+      response.end(JSON.stringify(result));
+    })
+    .catch((error: Error) => {
+      response.statusCode = 400;
+      response.setHeader("Content-Type", "application/json; charset=utf-8");
+      response.end(JSON.stringify({ error: error.message }));
+    });
+}
+
+const fileExtractPlugin = {
+  name: "file-extract-api",
+  configureServer(server: {
+    middlewares: {
+      use: (
+        path: string,
+        handler: (request: IncomingMessage, response: ServerResponse) => void
+      ) => void;
+    };
+  }) {
+    server.middlewares.use("/api/files/extract", fileExtractMiddleware);
+  },
+  configurePreviewServer(server: {
+    middlewares: {
+      use: (
+        path: string,
+        handler: (request: IncomingMessage, response: ServerResponse) => void
+      ) => void;
+    };
+  }) {
+    server.middlewares.use("/api/files/extract", fileExtractMiddleware);
+  }
+};
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, ".", "");
@@ -38,6 +113,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [
       react(),
+      fileExtractPlugin,
       VitePWA({
         registerType: "prompt",
         injectRegister: null,

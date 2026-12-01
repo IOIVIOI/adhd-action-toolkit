@@ -99,7 +99,7 @@ export function TaskClarifierPage() {
     markDirty();
   };
 
-  const save = () => {
+  const save = (startNow = false) => {
     if (!selectedTask) return;
     if (!action.trim()) {
       setError("请先写下一个动词开头的下一步动作。");
@@ -115,7 +115,7 @@ export function TaskClarifierPage() {
     finishSession(sessionId, "completed", 0);
     dirtyRef.current = false;
     setDirty(false);
-    navigate(`/start?taskId=${selectedTask.id}&saved=1`);
+    navigate(startNow ? `/start?taskId=${selectedTask.id}&saved=1` : "/inbox?clarified=1");
   };
 
   if (!selectedTask) {
@@ -309,10 +309,15 @@ export function TaskClarifierPage() {
               <strong>{dirty ? "有改动尚未保存" : "澄清结果已准备好"}</strong>
               <span>保存后会进入启动模式，不会自动开始计时。</span>
             </div>
-            <button type="button" className="button button--primary" onClick={save}>
-              <Check size={16} />
-              保存并去启动
-            </button>
+            <div className="save-bar__actions">
+              <button type="button" className="button button--primary" onClick={() => save(false)}>
+                <Check size={16} />
+                保存任务树
+              </button>
+              <button type="button" className="button button--secondary" onClick={() => save(true)}>
+                保存并现在启动
+              </button>
+            </div>
           </div>
         </div>
       </div>

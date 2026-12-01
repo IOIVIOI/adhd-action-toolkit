@@ -5,7 +5,9 @@ import {
   ListFilter,
   Mic,
   MicOff,
+  Pencil,
   Send,
+  Trash2,
   Timer
 } from "lucide-react";
 import {
@@ -15,10 +17,10 @@ import {
   useState
 } from "react";
 import { EmptyState, PageHeader, Section } from "../components/ui";
-import { useApp } from "../context/AppContext";
+import { taskStatusLabel, useApp } from "../context/AppContext";
 import { detectReferral, type ReferralResult } from "../lib/safety";
 import { useRouter } from "../router";
-import type { Task } from "../types";
+import type { Task, TaskStatus } from "../types";
 import { ReferralNotice } from "../components/ui";
 
 interface SpeechRecognitionLike {
@@ -37,20 +39,33 @@ type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
 
 export function InboxPage() {
   const { navigate } = useRouter();
-  const { tasks, createTask, markToday, deferTask } = useApp();
+  const { tasks, createTask, markToday, updateTask, deleteTask, restoreTask, deferTask } = useApp();
   const [text, setText] = useState("");
   const [feedback, setFeedback] = useState("");
   const [limitMessage, setLimitMessage] = useState("");
   const [listening, setListening] = useState(false);
   const [referral, setReferral] = useState<ReferralResult | null>(null);
+  const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [editRawText, setEditRawText] = useState("");
+  const [editTitle, setEditTitle] = useState("");
+  const [editAction, setEditAction] = useState("");
+  const [editStatus, setEditStatus] = useState<TaskStatus>("inbox");
+  const [deletedTask, setDeletedTask] = useState<Task | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
   const inboxTasks = useMemo(
-    () =>
-      tasks.filter((task) =>
-        ["inbox", "deferred"].includes(task.status)
-      ),
+    () => tasks.slice().sort((a, b) => {
+      const statusOrder: Record<TaskStatus, number> = {
+        inbox: 0,
+        deferred: 1,
+        clarified: 2,
+        ready: 3,
+        in_progress: 4,
+        done: 5
+      };
+      return statusOrder[a.status] - statusOrder[b.status] || b.created_at.localeCompare(a.created_at);
+    }),
     [tasks]
   );
 
@@ -84,6 +99,39 @@ export function InboxPage() {
     }
     setFeedback("已放进今日清单。");
     window.setTimeout(() => setFeedback(""), 2200);
+  };
+
+  const beginEdit = (task: Task) => {
+    setEditingTask(task);
+    setEditRawText(task.raw_text);
+    setEditTitle(task.clarified_title);
+    setEditAction(task.clarified_action);
+    setEditStatus(task.status);
+  };
+
+  const saveEdit = () => {
+    if (!editingTask || !editRawText.trim()) return;
+    updateTask(editingTask.id, {
+      raw_text: editRawText.trim(),
+      clarified_title: editTitle.trim(),
+      clarified_action: editAction.trim(),
+      status: editStatus
+    });
+    setEditingTask(null);
+    setFeedback("任务已更新。");
+    window.setTimeout(() => setFeedback(""), 2200);
+  };
+
+  const removeTask = (task: Task) => {
+    deleteTask(task.id);
+    setDeletedTask(task);
+    setFeedback("");
+  };
+
+  const undoDelete = () => {
+    if (!deletedTask) return;
+    restoreTask(deletedTask);
+    setDeletedTask(null);
   };
 
   const toggleVoice = () => {
@@ -177,12 +225,20 @@ export function InboxPage() {
             {limitMessage}
           </p>
         ) : null}
+      {deletedTask ? (
+        <div className="toast toast--undo" role="status">
+          <span>已删除：{deletedTask.raw_text}</span>
+          <button type="button" className="text-button" onClick={undoDelete}>
+            撤销
+          </button>
+        </div>
+      ) : null}
         {referral ? <ReferralNotice referral={referral} compact /> : null}
       </section>
 
       <Section
-        title="待处理"
-        description={`${inboxTasks.length} 条任务保持原样，等你决定下一步。`}
+        title="任务列表"
+        description={`${inboxTasks.length} 条任务。原始文字默认保留，你可以随时修改状态或删除。`}
       >
         {inboxTasks.length === 0 ? (
           <EmptyState
@@ -193,15 +249,24 @@ export function InboxPage() {
         ) : (
           <ul className="inbox-list">
             {inboxTasks.map((task) => (
-              <li key={task.id} className="inbox-item">
+              <li key={task.id} className={`inbox-item${task.status === "done" ? " is-done" : ""}`}>
                 <div className="inbox-item__copy">
-                  <p>{task.raw_text}</p>
+                  <p>{task.clarified_title || task.raw_text}</p>
+                  {task.clarified_action ? <small>下一步：{task.clarified_action}</small> : null}
                   <span>
-                    {task.status === "deferred" ? "稍后" : "待处理"} ·{" "}
+                    {taskStatusLabel(task.status)} ·{" "}
                     {formatCapturedAt(task.created_at)}
                   </span>
                 </div>
                 <div className="inbox-item__actions">
+                  <button
+                    type="button"
+                    className="button button--ghost button--compact"
+                    onClick={() => beginEdit(task)}
+                  >
+                    <Pencil size={15} />
+                    编辑
+                  </button>
                   <button
                     type="button"
                     className="button button--compact"
@@ -228,7 +293,65 @@ export function InboxPage() {
                     <Timer size={15} />
                     稍后
                   </button>
+                  <button
+                    type="button"
+                    className="button button--danger button--compact"
+                    onClick={() => removeTask(task)}
+                  >
+                    <Trash2 size={15} />
+                    删除
+                  </button>
                 </div>
+                {editingTask?.id === task.id ? (
+                  <div className="inbox-editor">
+                    <label className="field">
+                      <span>原始任务</span>
+                      <textarea
+                        value={editRawText}
+                        rows={2}
+                        onChange={(event) => setEditRawText(event.target.value)}
+                      />
+                    </label>
+                    <label className="field">
+                      <span>澄清标题</span>
+                      <input value={editTitle} onChange={(event) => setEditTitle(event.target.value)} />
+                    </label>
+                    <label className="field">
+                      <span>当前动作</span>
+                      <textarea
+                        value={editAction}
+                        rows={2}
+                        onChange={(event) => setEditAction(event.target.value)}
+                      />
+                    </label>
+                    <label className="field">
+                      <span>状态</span>
+                      <select
+                        value={editStatus}
+                        onChange={(event) => setEditStatus(event.target.value as TaskStatus)}
+                      >
+                        <option value="inbox">待处理</option>
+                        <option value="clarified">已澄清</option>
+                        <option value="ready">可启动</option>
+                        <option value="in_progress">进行中</option>
+                        <option value="done">已完成</option>
+                        <option value="deferred">稍后</option>
+                      </select>
+                    </label>
+                    <div className="inbox-editor__actions">
+                      <button type="button" className="button button--primary button--compact" onClick={saveEdit}>
+                        保存修改
+                      </button>
+                      <button
+                        type="button"
+                        className="button button--ghost button--compact"
+                        onClick={() => setEditingTask(null)}
+                      >
+                        取消
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
               </li>
             ))}
           </ul>

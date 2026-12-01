@@ -46,6 +46,15 @@ export interface TaskNode {
   order: number;
 }
 
+export interface TaskAttachment {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+  excerpt: string;
+  truncated: boolean;
+}
+
 export interface Task {
   id: string;
   raw_text: string;
@@ -70,6 +79,7 @@ export interface Task {
   stop_point?: string;
   task_tree?: TaskNode[];
   selected_node_id?: string;
+  attachments?: TaskAttachment[];
   ai_meta?: {
     generated_at: string;
     model: string;
