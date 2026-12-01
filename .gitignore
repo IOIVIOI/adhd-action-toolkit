@@ -1,5 +1,6 @@
 node_modules
 dist
+dist-beta
 .env
 .env.local
 .vercel/

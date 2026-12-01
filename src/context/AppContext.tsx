@@ -7,6 +7,7 @@ import {
   useState
 } from "react";
 import { createId } from "../lib/id";
+import { storageKey } from "../lib/storage";
 import type {
   ClarificationStep,
   DailyPlan,
@@ -18,7 +19,7 @@ import type {
   TaskStatus
 } from "../types";
 
-const STORAGE_KEY = "adhd_action_toolkit_v1";
+const STORAGE_KEY = storageKey("v1");
 
 interface StoredState {
   tasks: Task[];

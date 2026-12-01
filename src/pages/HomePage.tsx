@@ -15,6 +15,7 @@ import { useEffect, useMemo, useState } from "react";
 import { EmptyState, PageHeader, Section } from "../components/ui";
 import { taskActionLabel, useApp } from "../context/AppContext";
 import { useRouter } from "../router";
+import { storageKey } from "../lib/storage";
 import type { Quadrant, Task } from "../types";
 
 const quadrantMeta: Array<{
@@ -54,8 +55,8 @@ const quadrantMeta: Array<{
   }
 ];
 
-const WELCOME_KEY = "adhd_action_toolkit_welcome_seen";
-const ACTIVE_TODAY_KEY = "adhd_action_toolkit_active_today";
+const WELCOME_KEY = storageKey("welcome_seen");
+const ACTIVE_TODAY_KEY = storageKey("active_today");
 
 export function HomePage() {
   const { location, navigate } = useRouter();

@@ -16,6 +16,7 @@ import { useEffect, useMemo, useState } from "react";
 import { EmptyState, PageHeader, Section } from "../components/ui";
 import { taskActionLabel, useApp } from "../context/AppContext";
 import { useRouter } from "../router";
+import { storageKey } from "../lib/storage";
 import type { SessionOutcome } from "../types";
 
 type StartMethod = "timer" | "lower" | "script";
@@ -28,7 +29,7 @@ interface TimerSnapshot {
   methodId: string;
 }
 
-const TIMER_STORAGE_KEY = "adhd_action_toolkit_start_timer";
+const TIMER_STORAGE_KEY = storageKey("start_timer");
 
 export function StartModePage() {
   const { location, navigate } = useRouter();

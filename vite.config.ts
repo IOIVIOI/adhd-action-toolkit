@@ -79,6 +79,10 @@ const fileExtractPlugin = {
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, ".", "");
+  const basePath = (() => {
+    const value = env.VITE_BASE_PATH || "/";
+    return value.endsWith("/") ? value : `${value}/`;
+  })();
   const runtimeEnv =
     (
       globalThis as {
@@ -111,6 +115,10 @@ export default defineConfig(({ mode }) => {
   };
 
   return {
+    base: basePath,
+    build: {
+      outDir: mode === "beta" ? "dist-beta" : "dist"
+    },
     plugins: [
       react(),
       fileExtractPlugin,
@@ -126,8 +134,8 @@ export default defineConfig(({ mode }) => {
           theme_color: "#2f7df6",
           background_color: "#d9ecff",
           display: "standalone",
-          start_url: "/",
-          scope: "/",
+          start_url: basePath,
+          scope: basePath,
           icons: [
             { src: "pwa-192x192.png", sizes: "192x192", type: "image/png" },
             { src: "pwa-512x512.png", sizes: "512x512", type: "image/png" },

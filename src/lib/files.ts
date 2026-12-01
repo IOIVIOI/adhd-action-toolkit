@@ -1,10 +1,11 @@
 import type { TaskAttachment } from "../types";
+import { storageKey } from "./storage";
 
 export interface ExtractedAttachment extends TaskAttachment {
   text: string;
 }
 
-const DB_NAME = "adhd_action_toolkit_files";
+const DB_NAME = storageKey("files");
 const STORE = "extracted_text";
 
 function openDb() {

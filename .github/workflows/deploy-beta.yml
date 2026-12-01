@@ -1,0 +1,99 @@
+name: Deploy CloudBase Beta
+
+on:
+  workflow_dispatch:
+    inputs:
+      deploy_functions:
+        description: Redeploy shared CloudBase functions before beta hosting
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-beta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint and build both editions
+        run: |
+          npm run lint
+          npm run build
+          npm run build:beta
+
+      - name: Install CloudBase CLI
+        run: npm install -g @cloudbase/cli@3.8.4
+
+      - name: Login to CloudBase
+        env:
+          TENCENTCLOUD_SECRETID: ${{ secrets.TENCENTCLOUD_SECRETID }}
+          TENCENTCLOUD_SECRETKEY: ${{ secrets.TENCENTCLOUD_SECRETKEY }}
+        run: |
+          tcb login \
+            --apiKeyId "$TENCENTCLOUD_SECRETID" \
+            --apiKey "$TENCENTCLOUD_SECRETKEY"
+
+      - name: Prepare CloudBase CI config
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+        run: |
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const config = JSON.parse(fs.readFileSync('cloudbaserc.json', 'utf8'));
+          const deepseek = config.functions.find((fn) => fn.name === 'deepseek');
+          deepseek.envVariables = {
+            DEEPSEEK_API_KEY: process.env.DEEPSEEK_API_KEY
+          };
+          fs.writeFileSync('cloudbaserc.ci.json', JSON.stringify(config, null, 2));
+          NODE
+
+      - name: Deploy shared functions
+        if: ${{ inputs.deploy_functions }}
+        env:
+          CLOUDBASE_ENV_ID: ${{ secrets.CLOUDBASE_ENV_ID }}
+        run: |
+          npm install --omit=dev --prefix cloudfunctions/files-extract
+          tcb fn deploy deepseek \
+            --config-file cloudbaserc.ci.json \
+            -e "$CLOUDBASE_ENV_ID" \
+            --force \
+            --httpFn \
+            --path /api/deepseek/chat/completions
+          tcb fn deploy files-extract \
+            --config-file cloudbaserc.ci.json \
+            -e "$CLOUDBASE_ENV_ID" \
+            --force \
+            --httpFn \
+            --path /api/files/extract \
+            --install-dependency false
+
+      - name: Deploy beta hosting
+        env:
+          CLOUDBASE_ENV_ID: ${{ secrets.CLOUDBASE_ENV_ID }}
+        run: |
+          tcb hosting deploy ./dist-beta /beta \
+            -e "$CLOUDBASE_ENV_ID" \
+            --safe \
+            --verify \
+            --entry index.html
+
+      - name: Beta health check
+        env:
+          CLOUDBASE_SITE_URL: ${{ secrets.CLOUDBASE_SITE_URL }}
+        run: |
+          if [ -n "$CLOUDBASE_SITE_URL" ]; then
+            curl --fail --silent --show-error "${CLOUDBASE_SITE_URL%/}/beta/" > /dev/null
+          fi

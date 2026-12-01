@@ -5,9 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:beta": "vite --mode beta",
     "dev:share": "vite --host 0.0.0.0 --port 4175",
     "build": "tsc -b && vite build",
+    "build:beta": "tsc -b && vite build --mode beta",
     "preview": "vite preview",
+    "preview:beta": "vite preview --mode beta",
     "preview:share": "vite preview --host 0.0.0.0 --port 4175",
     "tunnel:share": ".tools\\cloudflared.exe tunnel --url http://127.0.0.1:4175 --no-autoupdate",
     "deploy:site": "npm run build && .tools\\cloudbase-cli\\node_modules\\.bin\\tcb.cmd hosting deploy ./dist -e adhd-toolkit-d0gfjf96d9047ede2 --safe --verify --entry index.html",

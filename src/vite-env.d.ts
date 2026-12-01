@@ -4,6 +4,8 @@
 interface ImportMetaEnv {
   readonly MODE: string;
   readonly VITE_DEEPSEEK_API_BASE?: string;
+  readonly VITE_BASE_PATH?: string;
+  readonly VITE_STORAGE_PREFIX?: string;
 }
 
 interface ImportMeta {
