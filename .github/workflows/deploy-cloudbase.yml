@@ -1,0 +1,102 @@
+name: Deploy CloudBase
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install app dependencies
+        run: npm ci
+
+      - name: Lint and build
+        run: |
+          npm run lint
+          npm run build
+
+      - name: Install CloudBase CLI
+        run: npm install -g @cloudbase/cli@3.8.4
+
+      - name: Install file extraction dependencies
+        run: npm install --omit=dev --prefix cloudfunctions/files-extract
+
+      - name: Generate CI CloudBase config
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+        run: |
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const config = JSON.parse(fs.readFileSync('cloudbaserc.json', 'utf8'));
+          const deepseek = config.functions.find((fn) => fn.name === 'deepseek');
+          deepseek.envVariables = {
+            DEEPSEEK_API_KEY: process.env.DEEPSEEK_API_KEY
+          };
+          fs.writeFileSync('cloudbaserc.ci.json', JSON.stringify(config, null, 2));
+          NODE
+
+      - name: Login to CloudBase
+        env:
+          TENCENTCLOUD_SECRETID: ${{ secrets.TENCENTCLOUD_SECRETID }}
+          TENCENTCLOUD_SECRETKEY: ${{ secrets.TENCENTCLOUD_SECRETKEY }}
+        run: |
+          tcb login \
+            --apiKeyId "$TENCENTCLOUD_SECRETID" \
+            --apiKey "$TENCENTCLOUD_SECRETKEY"
+
+      - name: Deploy DeepSeek function
+        env:
+          CLOUDBASE_ENV_ID: ${{ secrets.CLOUDBASE_ENV_ID }}
+        run: |
+          tcb fn deploy deepseek \
+            --config-file cloudbaserc.ci.json \
+            -e "$CLOUDBASE_ENV_ID" \
+            --force \
+            --httpFn \
+            --path /api/deepseek/chat/completions
+
+      - name: Deploy file extraction function
+        env:
+          CLOUDBASE_ENV_ID: ${{ secrets.CLOUDBASE_ENV_ID }}
+        run: |
+          tcb fn deploy files-extract \
+            --config-file cloudbaserc.ci.json \
+            -e "$CLOUDBASE_ENV_ID" \
+            --force \
+            --httpFn \
+            --path /api/files/extract \
+            --install-dependency false
+
+      - name: Deploy static hosting
+        env:
+          CLOUDBASE_ENV_ID: ${{ secrets.CLOUDBASE_ENV_ID }}
+        run: |
+          tcb hosting deploy ./dist \
+            -e "$CLOUDBASE_ENV_ID" \
+            --safe \
+            --verify \
+            --entry index.html
+
+      - name: Health check
+        env:
+          CLOUDBASE_SITE_URL: ${{ secrets.CLOUDBASE_SITE_URL }}
+        run: |
+          if [ -n "$CLOUDBASE_SITE_URL" ]; then
+            curl --fail --silent --show-error "$CLOUDBASE_SITE_URL" > /dev/null
+          fi

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://static.cloudbase.net/cli/cloudbaserc.schema.json",
+  "envId": "adhd-toolkit-d0gfjf96d9047ede2",
+  "functionRoot": "cloudfunctions",
+  "functions": [
+    {
+      "name": "deepseek",
+      "runtime": "Nodejs20.19",
+      "handler": "index.main",
+      "timeout": 30,
+      "memorySize": 256,
+      "description": "DeepSeek proxy",
+      "public": true
+    },
+    {
+      "name": "files-extract",
+      "runtime": "Nodejs20.19",
+      "handler": "index.main",
+      "timeout": 30,
+      "memorySize": 512,
+      "description": "PDF/DOCX/TXT/Markdown text extraction",
+      "public": true
+    }
+  ]
+}

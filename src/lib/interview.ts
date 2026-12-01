@@ -84,10 +84,24 @@ async function callJson<T>(system: string, user: string): Promise<T> {
         ]
       })
     });
-    if (!response.ok) throw new Error("AI 请求失败");
-    const data = (await response.json()) as {
+    const data = (await response.json().catch(() => ({}))) as {
       choices?: Array<{ message?: { content?: string } }>;
+      error?: string;
     };
+    if (!response.ok) {
+      const message = String(data.error ?? "");
+      if (
+        response.status === 429 ||
+        response.status === 402 ||
+        /quota|limit|额度|资源点/i.test(message)
+      ) {
+        throw new Error("AI_QUOTA_EXHAUSTED");
+      }
+      if (response.status === 401 || response.status === 403) {
+        throw new Error("AI_AUTH_FAILED");
+      }
+      throw new Error("AI_UNAVAILABLE");
+    }
     const raw = data.choices?.[0]?.message?.content;
     if (!raw) throw new Error("AI 没有返回结果");
     return JSON.parse(raw) as T;

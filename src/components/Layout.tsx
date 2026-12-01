@@ -162,7 +162,7 @@ export function Layout({ children }: PropsWithChildren) {
 
         <div className="sidebar__footer">
           <CircleHelp size={16} />
-          <p>核心流程不需要 AI。遇到医疗或危机信号时，只做转介。</p>
+          <p>遇到医疗或危机信号时，只做转介。</p>
         </div>
       </aside>
 
