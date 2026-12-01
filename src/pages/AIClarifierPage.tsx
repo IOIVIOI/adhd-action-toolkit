@@ -14,10 +14,12 @@ import { useApp } from "../context/AppContext";
 import { createId } from "../lib/id";
 import {
   clarifyInterviewTurn,
-  refineWorkPackage,
+  refineNodeTurn,
   type ClarifyQuestion,
   type ClarifyReady,
-  type InterviewMessage
+  type InterviewMessage,
+  type RefineProposal,
+  type RefineQuestion
 } from "../lib/interview";
 import {
   deleteAttachmentText,
@@ -47,6 +49,16 @@ const PHASES = [
   { key: "confirm", label: "确认任务树" }
 ] as const;
 
+interface RefineState {
+  nodeId: string;
+  messages: InterviewMessage[];
+  question: RefineQuestion | null;
+  proposal: RefineProposal | null;
+  loading: boolean;
+  error: string;
+  turn: number;
+}
+
 export function AIClarifierPage() {
   const { location, navigate } = useRouter();
   const { tasks, saveClarification, updateTask } = useApp();
@@ -71,6 +83,8 @@ export function AIClarifierPage() {
   const [mode, setMode] = useState<"quick" | "deep" | null>(null);
   const [showStatus, setShowStatus] = useState(false);
   const [collapsedNodeIds, setCollapsedNodeIds] = useState<Set<string>>(new Set());
+  const [refine, setRefine] = useState<RefineState | null>(null);
+  const [newNodeIds, setNewNodeIds] = useState<Set<string>>(new Set());
   const [attachments, setAttachments] = useState<ExtractedAttachment[]>([]);
   const [attachmentLoading, setAttachmentLoading] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
@@ -105,6 +119,14 @@ export function AIClarifierPage() {
         : error === "AI_UNAVAILABLE"
           ? "AI 暂时不可用。可以重试，或改用手动澄清。"
           : error;
+  const refineErrorCopy =
+    refine?.error === "AI_QUOTA_EXHAUSTED"
+      ? "本月体验资源已用完。任务树仍可手动编辑。"
+      : refine?.error === "AI_AUTH_FAILED"
+        ? "AI 服务配置异常。可以手动编辑当前节点。"
+        : refine?.error === "AI_UNAVAILABLE"
+          ? "AI 暂时不可用。可以重试或手动编辑。"
+          : refine?.error ?? "";
   const childrenByParent = useMemo(() => {
     const map = new Map<string | null, TaskNode[]>();
     tree.forEach((node) => {
@@ -270,28 +292,147 @@ export function AIClarifierPage() {
     }
   };
 
-  const refineSelectedNode = async () => {
-    if (!selectedTask || !ready || !selectedNodeId || loading || !mode) return;
-    setLoading(true);
-    setError("");
+  const runRefineTurn = async (
+    nodeId: string,
+    messages: InterviewMessage[],
+    turn: number,
+    forceReady = false
+  ) => {
+    if (!selectedTask || !mode) return;
+    setRefine({
+      nodeId,
+      messages,
+      question: null,
+      proposal: null,
+      loading: true,
+      error: "",
+      turn
+    });
     try {
-      const result = await refineWorkPackage({
+      const result = await refineNodeTurn({
         taskText: selectedTask.raw_text,
         location: locationText,
         materials,
         taskTree: tree,
-        nodeId: selectedNodeId,
+        nodeId,
         mode,
-        attachments
+        attachments,
+        messages,
+        turn,
+        forceReady
       });
-      setReady(result);
-      setTree(result.task_tree);
-      setSelectedNodeId(result.current_node_id);
+      if (result.status === "question") {
+        const nextMessages: InterviewMessage[] = [
+          ...messages,
+          { role: "assistant", content: result.message }
+        ];
+        setRefine({
+          nodeId,
+          messages: nextMessages,
+          question: result,
+          proposal: null,
+          loading: false,
+          error: "",
+          turn
+        });
+      } else {
+        setRefine({
+          nodeId,
+          messages,
+          question: null,
+          proposal: result,
+          loading: false,
+          error: "",
+          turn
+        });
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "细化失败");
-    } finally {
-      setLoading(false);
+      setRefine({
+        nodeId,
+        messages,
+        question: null,
+        proposal: null,
+        loading: false,
+        error: err instanceof Error ? err.message : "细化失败",
+        turn
+      });
     }
+  };
+
+  const refineSelectedNode = () => {
+    if (!selectedNodeId || loading) return;
+    setAnswer("");
+    void runRefineTurn(selectedNodeId, [], 1);
+  };
+
+  const sendRefineAnswer = (value: string) => {
+    const text = value.trim();
+    if (!refine || !text || refine.loading) return;
+    const nextMessages: InterviewMessage[] = [
+      ...refine.messages,
+      { role: "user", content: text }
+    ];
+    setAnswer("");
+    void runRefineTurn(refine.nodeId, nextMessages, refine.turn + 1);
+  };
+
+  const forceRefineProposal = () => {
+    if (!refine || refine.loading) return;
+    void runRefineTurn(refine.nodeId, refine.messages, refine.turn, true);
+  };
+
+  const retryRefine = () => {
+    if (!refine) return;
+    void runRefineTurn(refine.nodeId, refine.messages, refine.turn);
+  };
+
+  const continueRefine = () => {
+    if (!refine) return;
+    const nextMessages: InterviewMessage[] = [
+      ...refine.messages,
+      { role: "user", content: "请继续补充这个节点，只补充还缺少的信息。" }
+    ];
+    void runRefineTurn(refine.nodeId, nextMessages, refine.turn + 1);
+  };
+
+  const cancelRefine = () => {
+    setRefine(null);
+    setAnswer("");
+  };
+
+  const applyRefine = () => {
+    if (!refine?.proposal || !selectedNodeId) return;
+    const existingIds = new Set(tree.map((node) => node.id));
+    const idMap = new Map<string, string>();
+    refine.proposal.nodes.forEach((node) => {
+      idMap.set(node.id, existingIds.has(node.id) ? createId("node") : node.id);
+    });
+    const childCount = tree.filter((node) => node.parent_id === selectedNodeId).length;
+    const merged = refine.proposal.nodes.map((node, index) => {
+      const mappedId = idMap.get(node.id) ?? createId("node");
+      const proposedParent = node.parent_id ?? selectedNodeId;
+      const parentId = idMap.get(proposedParent) ??
+        (existingIds.has(proposedParent) ? proposedParent : selectedNodeId);
+      return {
+        ...node,
+        id: mappedId,
+        parent_id: parentId,
+        order: childCount + index + 1,
+        status: "todo" as const
+      };
+    });
+    const nextTree = [...tree, ...merged];
+    const firstAction = merged.find((node) => node.level === "action") ?? merged[0];
+    setTree(nextTree);
+    setReady((current) => current ? {
+      ...current,
+      task_tree: nextTree,
+      current_node_id: firstAction.id
+    } : current);
+    setSelectedNodeId(firstAction.id);
+    setNewNodeIds(new Set(merged.map((node) => node.id)));
+    setRefine(null);
+    window.setTimeout(() => setNewNodeIds(new Set()), 2400);
   };
 
   const startVoice = () => {
@@ -412,7 +553,7 @@ export function AIClarifierPage() {
           </button>
           <button
             type="button"
-            className={`task-tree-node ${selectedNodeId === node.id ? "is-selected" : ""}`}
+            className={`task-tree-node ${selectedNodeId === node.id ? "is-selected" : ""}${newNodeIds.has(node.id) ? " is-new" : ""}`}
             onClick={() => setSelectedNodeId(node.id)}
           >
             <span>{levelLabel}</span>
@@ -681,60 +822,178 @@ export function AIClarifierPage() {
 
           {ready ? (
             <div className="ai-result-card">
-              <span className="status-label"><Check size={14} /> 已生成任务树</span>
-              <h2>{ready.clarified_title}</h2>
-              <p className="ai-result-copy">{ready.clarified_action}</p>
-              <div className="task-tree-editor">
-                <span className="status-label">任务树</span>
-                <ul className="task-tree-graph">
-                  {(childrenByParent.get(null) ?? []).map(renderTreeNode)}
-                </ul>
-                {selectedNode ? (
-                  <div className="task-tree-node-edit">
-                    <label className="field">
-                      <span>节点名称</span>
-                      <input
-                        value={selectedNode.title}
-                        onChange={(event) => updateSelectedNode({ title: event.target.value })}
-                      />
-                    </label>
-                    <label className="field">
-                      <span>动作</span>
-                      <textarea
-                        rows={2}
-                        value={selectedNode.action ?? ""}
-                        onChange={(event) => updateSelectedNode({ action: event.target.value })}
-                        placeholder="选中动作节点时可编辑"
-                      />
-                    </label>
+              {refine ? (
+                <div className="node-refine-panel">
+                  <div className="refine-breadcrumb">
+                    任务树 <span>›</span> {selectedNode?.title ?? "当前节点"} <span>›</span> 继续细化
                   </div>
-                ) : null}
-              </div>
-              <dl>
-                <div><dt>预计</dt><dd>{ready.minutes} 分钟</dd></div>
-                <div><dt>完成标准</dt><dd>{ready.criteria}</dd></div>
-                <div><dt>开始线索</dt><dd>{ready.start_cue}</dd></div>
-                <div><dt>停点</dt><dd>{ready.stop_point}</dd></div>
-              </dl>
-              {ready.unknowns.length ? (
-                <p className="ai-unknown">待确认：{ready.unknowns.join("；")}</p>
-              ) : null}
-              <div className="ai-result-actions">
-                <button
-                  type="button"
-                  className="button button--secondary"
-                  onClick={refineSelectedNode}
-                  disabled={!selectedNode || loading}
-                >
-                  继续细化选中节点
-                </button>
-                <button type="button" className="button button--primary button--large" onClick={() => acceptResult(false)}>
-                  保存任务树 <Check size={17} />
-                </button>
-                <button type="button" className="button button--secondary" onClick={() => acceptResult(true)}>
-                  保存并现在启动 <ArrowRight size={17} />
-                </button>
-              </div>
+                  <div className="ai-status-progress">
+                    <span style={{ width: `${refine.proposal ? 100 : refine.question?.progress ?? 20}%` }} />
+                  </div>
+                  <div className="refine-head">
+                    <div>
+                      <span className="status-label">节点细化</span>
+                      <h2>{selectedNode?.title ?? "当前节点"}</h2>
+                    </div>
+                    <button type="button" className="text-button" onClick={cancelRefine}>
+                      返回任务树
+                    </button>
+                  </div>
+                  <div className="refine-log" aria-live="polite">
+                    {refine.messages.map((message, index) => (
+                      <div key={`${message.role}-${index}`} className={`ai-bubble ai-bubble--${message.role}`}>
+                        {message.content}
+                      </div>
+                    ))}
+                    {refine.loading ? (
+                      <div className="ai-bubble ai-bubble--assistant">正在细化这个节点…</div>
+                    ) : null}
+                  </div>
+                  {refine.error ? (
+                    <div className="ai-error-card" role="alert">
+                      <strong>节点细化没有完成</strong>
+                      <p>{refineErrorCopy}</p>
+                      <div className="ai-error-actions">
+                        <button type="button" className="button button--secondary button--compact" onClick={retryRefine}>
+                          重试
+                        </button>
+                        <button type="button" className="button button--ghost button--compact" onClick={cancelRefine}>
+                          手动编辑节点
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+                  {refine.question && !refine.loading ? (
+                    <div className="ai-answer-zone">
+                      <div className="ai-options">
+                        {refine.question.options.map((option) => (
+                          <button
+                            key={option}
+                            type="button"
+                            className="button button--secondary button--compact"
+                            onClick={() => sendRefineAnswer(option)}
+                          >
+                            {option}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="ai-input-row">
+                        <input
+                          className="glass-pill-input"
+                          value={answer}
+                          onChange={(event) => setAnswer(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter") sendRefineAnswer(answer);
+                          }}
+                          placeholder="补充这个节点的信息"
+                        />
+                        <button
+                          type="button"
+                          className={`icon-button${listening ? " is-listening" : ""}`}
+                          onClick={listening ? stopVoice : startVoice}
+                          aria-label={listening ? "停止语音" : "语音输入"}
+                        >
+                          {listening ? <MicOff size={17} /> : <Mic size={17} />}
+                        </button>
+                        <button
+                          type="button"
+                          className="button button--primary button--compact"
+                          onClick={() => sendRefineAnswer(answer)}
+                          disabled={!answer.trim()}
+                        >
+                          发送
+                        </button>
+                      </div>
+                      <button type="button" className="text-button" onClick={forceRefineProposal}>
+                        直接生成细化方案
+                      </button>
+                    </div>
+                  ) : null}
+                  {refine.proposal ? (
+                    <div className="refine-preview">
+                      <span className="status-label">细化提案</span>
+                      <p>{refine.proposal.summary}</p>
+                      <strong>将新增 {refine.proposal.nodes.length} 个节点</strong>
+                      <ul>
+                        {refine.proposal.nodes.map((node) => (
+                          <li key={node.id}>{node.title}</li>
+                        ))}
+                      </ul>
+                      {refine.proposal.unknowns.length ? (
+                        <p className="ai-unknown">待确认：{refine.proposal.unknowns.join("；")}</p>
+                      ) : null}
+                      <div className="ai-result-actions">
+                        <button type="button" className="button button--primary button--large" onClick={applyRefine}>
+                          应用细化
+                        </button>
+                        <button type="button" className="button button--secondary" onClick={continueRefine}>
+                          继续补充
+                        </button>
+                        <button type="button" className="button button--ghost" onClick={cancelRefine}>
+                          取消
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              ) : (
+                <>
+                  <span className="status-label"><Check size={14} /> 已生成任务树</span>
+                  <h2>{ready.clarified_title}</h2>
+                  <p className="ai-result-copy">{ready.clarified_action}</p>
+                  <div className="task-tree-editor">
+                    <span className="status-label">任务树</span>
+                    <ul className="task-tree-graph">
+                      {(childrenByParent.get(null) ?? []).map(renderTreeNode)}
+                    </ul>
+                    {selectedNode ? (
+                      <div className="task-tree-node-edit">
+                        <label className="field">
+                          <span>节点名称</span>
+                          <input
+                            value={selectedNode.title}
+                            onChange={(event) => updateSelectedNode({ title: event.target.value })}
+                          />
+                        </label>
+                        <label className="field">
+                          <span>动作</span>
+                          <textarea
+                            rows={2}
+                            value={selectedNode.action ?? ""}
+                            onChange={(event) => updateSelectedNode({ action: event.target.value })}
+                            placeholder="选中动作节点时可编辑"
+                          />
+                        </label>
+                      </div>
+                    ) : null}
+                  </div>
+                  <dl>
+                    <div><dt>预计</dt><dd>{ready.minutes} 分钟</dd></div>
+                    <div><dt>完成标准</dt><dd>{ready.criteria}</dd></div>
+                    <div><dt>开始线索</dt><dd>{ready.start_cue}</dd></div>
+                    <div><dt>停点</dt><dd>{ready.stop_point}</dd></div>
+                  </dl>
+                  {ready.unknowns.length ? (
+                    <p className="ai-unknown">待确认：{ready.unknowns.join("；")}</p>
+                  ) : null}
+                  <div className="ai-result-actions">
+                    <button
+                      type="button"
+                      className="button button--secondary"
+                      onClick={refineSelectedNode}
+                      disabled={!selectedNode || loading}
+                    >
+                      继续细化选中节点
+                    </button>
+                    <button type="button" className="button button--primary button--large" onClick={() => acceptResult(false)}>
+                      保存任务树 <Check size={17} />
+                    </button>
+                    <button type="button" className="button button--secondary" onClick={() => acceptResult(true)}>
+                      保存并现在启动 <ArrowRight size={17} />
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           ) : null}
         </section>

@@ -35,6 +35,22 @@ export interface ClarifyReady {
 
 export type ClarifyTurn = ClarifyQuestion | ClarifyReady;
 
+export interface RefineQuestion {
+  status: "question";
+  message: string;
+  options: string[];
+  progress: number;
+}
+
+export interface RefineProposal {
+  status: "ready";
+  summary: string;
+  nodes: TaskNode[];
+  unknowns: string[];
+}
+
+export type RefineTurn = RefineQuestion | RefineProposal;
+
 export interface PlanInterviewInput {
   tasks: Task[];
   availableTime: string;
@@ -169,7 +185,7 @@ export async function clarifyInterviewTurn(input: {
   return result;
 }
 
-export async function refineWorkPackage(input: {
+export async function refineNodeTurn(input: {
   taskText: string;
   location: string;
   materials: string;
@@ -177,16 +193,26 @@ export async function refineWorkPackage(input: {
   nodeId: string;
   mode: "quick" | "deep";
   attachments?: ExtractedAttachment[];
-}): Promise<ClarifyReady> {
+  messages: InterviewMessage[];
+  turn: number;
+  forceReady?: boolean;
+}): Promise<RefineTurn> {
   const selected = input.taskTree.find((node) => node.id === input.nodeId);
   if (!selected) throw new Error("没有找到要细化的工作包");
-  const result = await callJson<ClarifyReady>(
+  const transcript = input.messages
+    .map((message) => `${message.role === "user" ? "用户" : "AI"}：${message.content}`)
+    .join("\n");
+  const result = await callJson<RefineTurn>(
     [
       "你是 ADHD 自助网站中的任务树细化器。",
-      "只细化用户指定的当前工作包，不重做整棵任务树。",
-      "保留已有节点，将指定工作包扩展为 2–4 个 action 子节点。",
+      "只细化用户指定的当前节点，不重做整棵任务树。",
+      "一次只问一个和当前节点直接相关的问题，并提供 2–4 个快捷选项。",
+      "信息足够后返回子树提案；提案只包含新增节点，不覆盖已有节点。",
+      "若节点是 work_package，通常生成 2–4 个 action 子节点。",
+      "若节点是 action，则拆成更小的 1–3 个 action 子节点。",
+      "若节点是 deliverable，则生成 work_package 子节点。",
       "每个 action 必须有动作、完成标准、材料、开始线索、停点、预计时间和下次动作。",
-      "若原节点本来就是 action，则生成更小的 action。",
+      "用户说“直接生成细化方案”时，立即 ready。",
       "只返回 JSON，不返回 Markdown。"
     ].join("\n"),
     [
@@ -199,12 +225,53 @@ export async function refineWorkPackage(input: {
       "当前任务树：",
       JSON.stringify(input.taskTree, null, 2),
       `需要细化的节点：${selected.id} ${selected.title}`,
-      "返回结构：",
-      '{"status":"ready","summary":"","task_tree":[],"current_node_id":"","clarified_title":"","clarified_action":"","minutes":5,"criteria":"","materials":[],"start_cue":"","stop_point":"","steps":[],"assumptions":[],"unknowns":[]}'
+      `当前轮数：${input.turn}`,
+      input.forceReady ? "现在必须返回 status=ready。" : "信息不足时返回 status=question。",
+      "对话记录：",
+      transcript || "（还没有）",
+      "question 结构：",
+      '{"status":"question","message":"只问一个当前节点相关问题","options":["选项1","选项2"],"progress":0-100}',
+      "ready 结构：",
+      '{"status":"ready","summary":"将新增 3 个动作","nodes":[],"unknowns":[]}'
     ].join("\n")
   );
-  validateClarifyTurn(result);
+  validateRefineTurn(result, input.nodeId);
   return result;
+}
+
+function validateRefineTurn(result: RefineTurn, parentId: string) {
+  if (result.status === "question") {
+    if (!result.message || !Array.isArray(result.options) || result.options.length < 2) {
+      throw new Error("节点细化提问格式不完整");
+    }
+    result.progress = Math.max(0, Math.min(100, Number(result.progress) || 0));
+    return;
+  }
+  if (!Array.isArray(result.nodes) || !result.nodes.length) {
+    throw new Error("AI 没有返回节点细化提案");
+  }
+  const rawNodes: unknown[] = result.nodes;
+  result.nodes = rawNodes
+    .filter((node): node is Record<string, unknown> => Boolean(node && typeof node === "object"))
+    .map((node, index) => ({
+      id: String(node.id ?? `refine-${Date.now()}-${index}`),
+      parent_id: node.parent_id ? String(node.parent_id) : parentId,
+      level: ["goal", "deliverable", "work_package", "action"].includes(String(node.level))
+        ? (String(node.level) as TaskNode["level"])
+        : "action",
+      title: String(node.title ?? ""),
+      action: node.action ? String(node.action) : undefined,
+      criteria: node.criteria ? String(node.criteria) : undefined,
+      minutes: node.minutes ? Number(node.minutes) : undefined,
+      materials: Array.isArray(node.materials) ? node.materials.map(String) : [],
+      start_cue: node.start_cue ? String(node.start_cue) : undefined,
+      stop_point: node.stop_point ? String(node.stop_point) : undefined,
+      dependencies: Array.isArray(node.dependencies) ? node.dependencies.map(String) : [],
+      status: "todo" as const,
+      order: Number(node.order) || index + 1
+    }))
+    .filter((node) => node.title);
+  result.unknowns = Array.isArray(result.unknowns) ? result.unknowns.map(String) : [];
 }
 
 function validateClarifyTurn(result: ClarifyTurn) {
