@@ -39,7 +39,7 @@ const mobileNavItems = navItems.filter((item) =>
 
 export function Layout({ children }: PropsWithChildren) {
   const { location, navigate } = useRouter();
-  const { createTask } = useApp();
+  const { tasks, createTask } = useApp();
   const [routeText, setRouteText] = useState("");
   const [routeMessage, setRouteMessage] = useState("");
   const [referral, setReferral] = useState<ReferralResult | null>(null);
@@ -75,7 +75,9 @@ export function Layout({ children }: PropsWithChildren) {
           break;
         case "open_task_clarifier":
           destination = activeTaskId
-            ? `/clarify?taskId=${activeTaskId}`
+            ? tasks.find((task) => task.id === activeTaskId)?.task_tree?.length
+              ? `/task?taskId=${activeTaskId}`
+              : `/clarify?taskId=${activeTaskId}`
             : "/inbox?route=clarify";
           break;
         case "open_start_mode":

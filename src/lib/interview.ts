@@ -135,6 +135,7 @@ export async function clarifyInterviewTurn(input: {
   forceReady?: boolean;
   mode: "quick" | "deep";
   attachments?: ExtractedAttachment[];
+  existingTree?: TaskNode[];
 }): Promise<ClarifyTurn> {
   const transcript = input.messages
     .map((message) => `${message.role === "user" ? "用户" : "AI"}：${message.content}`)
@@ -167,6 +168,10 @@ export async function clarifyInterviewTurn(input: {
       `访谈模式：${input.mode === "quick" ? "快速模式" : "深挖模式"}`,
       "附件上下文：",
       attachmentPromptContext(input.attachments ?? []),
+      "已有任务树（仅继续澄清时提供）：",
+      input.existingTree?.length
+        ? JSON.stringify(input.existingTree, null, 2)
+        : "无",
       forcedReady ? "现在必须输出 status=ready。" : "信息不足则输出 status=question。",
       "对话记录：",
       transcript || "（还没有）",

@@ -307,6 +307,45 @@ export function AIClarifierPage() {
     }
   };
 
+  const continueWholeTree = async () => {
+    if (!selectedTask || !mode || !tree.length || loading) return;
+    const initialMessages: InterviewMessage[] = [
+      { role: "user", content: "请基于当前任务树，继续澄清还没明确或需要调整的部分。" }
+    ];
+    setMessages(initialMessages);
+    setQuestion(null);
+    setReady(null);
+    setLoading(true);
+    setError("");
+    try {
+      const result = await clarifyInterviewTurn({
+        taskText: selectedTask.raw_text,
+        location: locationText,
+        materials,
+        messages: initialMessages,
+        turn: 1,
+        mode,
+        attachments,
+        existingTree: tree
+      });
+      if (result.status === "ready") {
+        setReady(result);
+        setTree(result.task_tree);
+        setSelectedNodeId(result.current_node_id);
+      } else {
+        setQuestion(result);
+        setMessages((current) => [
+          ...current,
+          { role: "assistant", content: result.message }
+        ]);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "AI 暂时不可用");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const generateNow = async () => {
     if (!selectedTask || loading || ready || !mode) return;
     setQuestion(null);
@@ -1024,6 +1063,14 @@ export function AIClarifierPage() {
                     <p className="ai-unknown">待确认：{ready.unknowns.join("；")}</p>
                   ) : null}
                   <div className="ai-result-actions">
+                    <button
+                      type="button"
+                      className="button button--secondary"
+                      onClick={continueWholeTree}
+                      disabled={loading}
+                    >
+                      基于当前树继续澄清
+                    </button>
                     <button
                       type="button"
                       className="button button--secondary"

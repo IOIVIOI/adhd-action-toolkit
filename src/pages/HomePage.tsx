@@ -378,11 +378,15 @@ export function HomePage() {
                       type="button"
                       className="button button--primary"
                       onClick={() =>
-                        navigate(`/clarify?taskId=${activeTodayTask.id}`)
+                        navigate(
+                          activeTodayTask.task_tree?.length
+                            ? `/task?taskId=${activeTodayTask.id}`
+                            : `/clarify?taskId=${activeTodayTask.id}`
+                        )
                       }
                     >
                       <ListFilter size={16} />
-                      先澄清
+                      {activeTodayTask.task_tree?.length ? "查看任务树" : "先澄清"}
                     </button>
                   )}
                   <button
@@ -448,9 +452,13 @@ export function HomePage() {
                         className="task-row__title"
                         onClick={() => {
                           setActiveTodayId(task.id);
-                          task.clarified_action
-                            ? navigate(`/start?taskId=${task.id}`)
-                            : navigate(`/clarify?taskId=${task.id}`);
+                          if (task.task_tree?.length) {
+                            navigate(`/task?taskId=${task.id}`);
+                          } else if (task.clarified_action) {
+                            navigate(`/start?taskId=${task.id}`);
+                          } else {
+                            navigate(`/clarify?taskId=${task.id}`);
+                          }
                         }}
                       >
                         {taskActionLabel(task)}

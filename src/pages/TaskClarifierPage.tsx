@@ -147,9 +147,18 @@ export function TaskClarifierPage() {
                 <li key={task.id}>
                   <button
                     type="button"
-                    onClick={() => navigate(`/clarify?taskId=${task.id}`)}
+                    onClick={() =>
+                      navigate(
+                        task.task_tree?.length
+                          ? `/task?taskId=${task.id}`
+                          : `/clarify?taskId=${task.id}`
+                      )
+                    }
                   >
-                    <span>{task.raw_text}</span>
+                    <span>
+                      {task.raw_text}
+                      {task.task_tree?.length ? " · 查看任务树" : ""}
+                    </span>
                     <ArrowRight size={17} />
                   </button>
                 </li>
