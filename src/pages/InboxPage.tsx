@@ -279,10 +279,16 @@ export function InboxPage() {
                   <button
                     type="button"
                     className="button button--secondary button--compact"
-                    onClick={() => navigate(`/clarify?taskId=${task.id}`)}
+                    onClick={() =>
+                      navigate(
+                        task.task_tree?.length
+                          ? `/task?taskId=${task.id}`
+                          : `/clarify?taskId=${task.id}`
+                      )
+                    }
                   >
                     <ListFilter size={15} />
-                    去澄清
+                    {task.task_tree?.length ? "查看任务树" : "去澄清"}
                   </button>
                   <button
                     type="button"

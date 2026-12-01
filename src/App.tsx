@@ -9,6 +9,7 @@ import { StartModePage } from "./pages/StartModePage";
 import { TaskClarifierPage } from "./pages/TaskClarifierPage";
 import { AIClarifierPage } from "./pages/AIClarifierPage";
 import { AIPlannerPage } from "./pages/AIPlannerPage";
+import { TaskTreeDetailPage } from "./pages/TaskTreeDetailPage";
 import { useRouter } from "./router";
 
 export function App() {
@@ -21,6 +22,8 @@ export function App() {
         return <InboxPage />;
       case "task_clarifier":
         return <TaskClarifierPage />;
+      case "task_detail":
+        return <TaskTreeDetailPage />;
       case "ai_clarifier":
         return <AIClarifierPage />;
       case "ai_planner":

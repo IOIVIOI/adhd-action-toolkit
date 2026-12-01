@@ -115,7 +115,13 @@ export function TaskClarifierPage() {
     finishSession(sessionId, "completed", 0);
     dirtyRef.current = false;
     setDirty(false);
-    navigate(startNow ? `/start?taskId=${selectedTask.id}&saved=1` : "/inbox?clarified=1");
+    navigate(
+      startNow
+        ? `/start?taskId=${selectedTask.id}&saved=1`
+        : selectedTask.task_tree?.length
+          ? `/task?taskId=${selectedTask.id}`
+          : "/inbox?clarified=1"
+    );
   };
 
   if (!selectedTask) {

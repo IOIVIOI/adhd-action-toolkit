@@ -2,6 +2,7 @@ export type Page =
   | "home"
   | "inbox"
   | "task_clarifier"
+  | "task_detail"
   | "ai_clarifier"
   | "ai_planner"
   | "start_mode"

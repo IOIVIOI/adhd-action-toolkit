@@ -89,6 +89,9 @@ export function AIClarifierPage() {
   const [attachmentLoading, setAttachmentLoading] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const loadedExistingTreeRef = useRef(false);
+  const fromTree = location.params.get("fromTree") === "1";
+  const requestedNodeId = location.params.get("nodeId");
 
   useEffect(() => {
     const saved = selectedTask?.attachments ?? [];
@@ -106,6 +109,46 @@ export function AIClarifierPage() {
       cancelled = true;
     };
   }, [selectedTask?.id]);
+
+  useEffect(() => {
+    if (
+      !fromTree ||
+      loadedExistingTreeRef.current ||
+      !selectedTask?.task_tree?.length
+    ) {
+      return;
+    }
+    loadedExistingTreeRef.current = true;
+    const currentId =
+      requestedNodeId ||
+      selectedTask.selected_node_id ||
+      selectedTask.task_tree.find((node) => node.level === "action")?.id ||
+      selectedTask.task_tree[0].id;
+    const currentNode = selectedTask.task_tree.find((node) => node.id === currentId);
+    setMode("deep");
+    setTree(selectedTask.task_tree);
+    setSelectedNodeId(currentId);
+    setReady({
+      status: "ready",
+      summary: "已加载当前任务树，可以继续查看或细化。",
+      task_tree: selectedTask.task_tree,
+      current_node_id: currentId,
+      clarified_title: selectedTask.clarified_title || selectedTask.raw_text,
+      clarified_action:
+        selectedTask.clarified_action ||
+        currentNode?.action ||
+        currentNode?.title ||
+        selectedTask.raw_text,
+      minutes: currentNode?.minutes ?? 5,
+      criteria: selectedTask.completion_criteria || currentNode?.criteria || "完成当前动作",
+      materials: currentNode?.materials ?? [],
+      start_cue: selectedTask.start_cue || currentNode?.start_cue || "",
+      stop_point: selectedTask.stop_point || currentNode?.stop_point || "",
+      steps: selectedTask.steps.map((step) => step.text),
+      assumptions: selectedTask.ai_meta?.assumptions ?? [],
+      unknowns: selectedTask.ai_meta?.unknowns ?? []
+    });
+  }, [fromTree, requestedNodeId, selectedTask]);
 
   const turnCount = messages.filter((message) => message.role === "user").length;
   const selectedNode = tree.find((node) => node.id === selectedNodeId) ?? null;
@@ -509,7 +552,11 @@ export function AIClarifierPage() {
         unknowns: ready.unknowns
       }
     });
-    navigate(startNow ? `/start?taskId=${selectedTask.id}&saved=1` : "/inbox?clarified=1");
+    navigate(
+      startNow
+        ? `/start?taskId=${selectedTask.id}&saved=1`
+        : `/task?taskId=${selectedTask.id}`
+    );
   };
 
   const updateSelectedNode = (patch: Partial<TaskNode>) => {

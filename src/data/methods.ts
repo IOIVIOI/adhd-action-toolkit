@@ -33,6 +33,7 @@ export const pageLabels: Record<Page, string> = {
   home: "首页",
   inbox: "任务收集",
   task_clarifier: "任务澄清",
+  task_detail: "任务树详情",
   ai_clarifier: "AI 任务访谈",
   ai_planner: "AI 今日规划",
   start_mode: "启动模式",

@@ -4307,6 +4307,54 @@ button:active:not(:disabled) {
   border-radius: 12px;
 }
 
+.task-detail-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 0.42fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.task-detail-layout > section {
+  min-width: 0;
+}
+
+.task-detail-side {
+  position: sticky;
+  top: 82px;
+  display: grid;
+  gap: 11px;
+  padding: 18px;
+  background: rgba(255, 255, 255, 0.34);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-ui);
+  box-shadow: var(--shadow), var(--glass-highlight);
+  backdrop-filter: blur(22px) saturate(145%);
+}
+
+.task-detail-grid,
+.task-detail-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 860px) {
+  .task-detail-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .task-detail-side {
+    position: static;
+  }
+}
+
+@media (max-width: 520px) {
+  .task-detail-grid,
+  .task-detail-actions {
+    grid-template-columns: 1fr;
+  }
+}
+
 .text-button {
   padding: 0;
   margin-top: 8px;
