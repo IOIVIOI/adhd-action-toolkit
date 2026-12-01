@@ -113,3 +113,42 @@ export function LoadingState({ label = "正在载入" }: { label?: string }) {
     </div>
   );
 }
+
+export interface StatusPillOption<T extends string> {
+  value: T;
+  label: string;
+  tone: "neutral" | "blue" | "green" | "amber";
+}
+
+export function StatusPills<T extends string>({
+  value,
+  options,
+  onChange,
+  label = "状态"
+}: {
+  value: T;
+  options: StatusPillOption<T>[];
+  onChange: (value: T) => void;
+  label?: string;
+}) {
+  return (
+    <div className="field status-field">
+      <span>{label}</span>
+      <div className="status-pills" role="group" aria-label={label}>
+        {options.map((option) => (
+          <button
+            key={option.value}
+            type="button"
+            className={`status-pill status-pill--${option.tone}${
+              value === option.value ? " is-selected" : ""
+            }`}
+            aria-pressed={value === option.value}
+            onClick={() => onChange(option.value)}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}

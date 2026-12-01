@@ -12,11 +12,20 @@ import {
   toDailyPlan,
   type PlanInterviewResult
 } from "../lib/interview";
+import {
+  addDays,
+  formatChineseDate,
+  localDateKey
+} from "../lib/date";
 import { useRouter } from "../router";
 
 export function AIPlannerPage() {
-  const { navigate } = useRouter();
+  const { location, navigate } = useRouter();
   const { tasks, markToday, saveDailyPlan, updateTask } = useApp();
+  const todayKey = localDateKey();
+  const [planDate, setPlanDate] = useState(
+    () => location.params.get("date") || todayKey
+  );
   const [availableTime, setAvailableTime] = useState("上午 2 小时，下午上课，晚上 1 小时");
   const [fixedCommitments, setFixedCommitments] = useState("下午 2:00 上课");
   const [energy, setEnergy] = useState<"low" | "medium" | "high">("medium");
@@ -50,7 +59,7 @@ export function AIPlannerPage() {
 
   const generate = async () => {
     if (!candidates.length) {
-      setError("先去任务收集页添加任务。");
+      setError("先去“记一件事”里添加任务。");
       return;
     }
     setLoading(true);
@@ -58,6 +67,7 @@ export function AIPlannerPage() {
     try {
       const result = await planDayWithAI({
         tasks: candidates,
+        planDate,
         availableTime,
         fixedCommitments,
         energy,
@@ -65,7 +75,7 @@ export function AIPlannerPage() {
       });
       setPlan(result);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "AI 规划失败");
+      setError(err instanceof Error ? err.message : "暂时没有排出计划");
     } finally {
       setLoading(false);
     }
@@ -77,28 +87,34 @@ export function AIPlannerPage() {
       plan.anchor_task_id,
       ...plan.optional_task_ids
     ].filter((id): id is string => Boolean(id));
-    for (const id of ids) {
-      const result = markToday(id);
-      if (!result.ok) {
-        setFeedback(result.message ?? "今日清单不能继续添加。");
-        return;
+    if (planDate === todayKey) {
+      for (const id of ids) {
+        const result = markToday(id);
+        if (!result.ok) {
+          setFeedback(result.message ?? "今天的清单不能继续添加。");
+          return;
+        }
       }
     }
-    if (plan.anchor_task_id) {
+    if (plan.anchor_task_id && planDate === todayKey) {
       updateTask(plan.anchor_task_id, {
         time_box: { start: plan.start_time, end: plan.end_time }
       });
     }
-    saveDailyPlan(toDailyPlan(plan));
-    navigate("/?planned=1");
+    saveDailyPlan(toDailyPlan(plan, planDate));
+    if (planDate === todayKey) {
+      navigate("/?planned=1");
+    } else {
+      setFeedback(`已保存为 ${formatChineseDate(planDate)} 的计划。`);
+    }
   };
 
   return (
     <>
       <PageHeader
-        eyebrow="AI 今日规划 · A02 + E01–E07 + G03/G04"
-        title="今天只保证一个锚点"
-        description="AI 从已经捕获的任务中选少量安排，不把一天排满。"
+        eyebrow="安排一天"
+        title="AI 帮我排一天"
+        description="选一天，告诉 AI 你有哪些时间和固定安排。AI 只选少量重点，不把一天排满。"
         actions={
           <button type="button" className="button button--ghost" onClick={() => navigate("/")}>
             <ArrowLeft size={16} />
@@ -108,9 +124,50 @@ export function AIPlannerPage() {
       />
 
       <div className="planner-layout">
-        <Section title="先问几个必要问题" description="默认最多 3 个主任务，5 个是硬上限。">
+        <Section title="先确定哪一天" description="今天、明天和其他日期都可以安排。">
+          <div className="planner-date-presets" role="group" aria-label="选择计划日期">
+            <button
+              type="button"
+              className={planDate === todayKey ? "is-selected" : ""}
+              onClick={() => setPlanDate(todayKey)}
+            >
+              今天
+            </button>
+            <button
+              type="button"
+              className={planDate === addDays(todayKey, 1) ? "is-selected" : ""}
+              onClick={() => setPlanDate(addDays(todayKey, 1))}
+            >
+              明天
+            </button>
+          </div>
           <label className="field">
-            <span>今天大概有哪些可用时间</span>
+            <span>选择其他日期</span>
+            <input
+              type="date"
+              value={planDate}
+              min={todayKey}
+              onChange={(event) => setPlanDate(event.target.value || todayKey)}
+            />
+          </label>
+          <div className="planner-date-summary">
+            <CalendarCheck size={16} />
+            正在安排：{formatChineseDate(planDate)}
+          </div>
+          {new Date().getHours() >= 20 && planDate === todayKey ? (
+            <div className="planner-date-hint">
+              现在较晚，要顺便安排明天吗？
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => setPlanDate(addDays(todayKey, 1))}
+              >
+                改成明天
+              </button>
+            </div>
+          ) : null}
+          <label className="field">
+            <span>这一天大概有哪些可用时间</span>
             <textarea
               rows={2}
               value={availableTime}
@@ -138,7 +195,7 @@ export function AIPlannerPage() {
               </select>
             </label>
             <label className="field">
-              <span>复盘点</span>
+              <span>什么时候回来看完成情况</span>
               <input value={reviewTime} onChange={(event) => setReviewTime(event.target.value)} />
             </label>
           </div>
@@ -149,19 +206,19 @@ export function AIPlannerPage() {
             disabled={loading}
           >
             <Sparkles size={17} />
-            {loading ? "正在安排…" : "让 AI 安排今天"}
+            {loading ? "正在安排…" : "帮我排这一天"}
           </button>
           {error ? <p className="form-error">{error}</p> : null}
         </Section>
 
         <aside className="planner-tasks">
-          <span className="status-label">AI 可选择的已有任务</span>
+          <span className="status-label">AI 可以安排的任务</span>
           {candidates.length ? (
             <ul>
               {candidates.map((task) => (
                 <li key={task.id}>
                   <strong>{taskActionLabel(task)}</strong>
-                  <small>{task.clarified_action || "还没澄清，只作为待整理任务"}</small>
+                  <small>{task.clarified_action || "还没拆出下一步，只作为待整理任务"}</small>
                 </li>
               ))}
             </ul>
@@ -173,15 +230,15 @@ export function AIPlannerPage() {
 
       {plan ? (
         <Section
-          title="今日计划建议"
+          title="这一天的计划"
           description={plan.summary}
           action={<span className="status-label"><CalendarCheck size={14} /> 可调整后再采用</span>}
         >
           <div className="plan-card">
             <div className="plan-anchor">
-              <span>今日锚点</span>
-              <h2>{anchorNode?.title || (anchor ? taskActionLabel(anchor) : "今天先不安排锚点")}</h2>
-              <p>{anchorNode?.action || anchor?.clarified_action || "先给锚点任务做一次澄清。"}</p>
+              <span>这一天最重要的一件事</span>
+              <h2>{anchorNode?.title || (anchor ? taskActionLabel(anchor) : "这一天先不安排重点")}</h2>
+              <p>{anchorNode?.action || anchor?.clarified_action || "先给这件事拆出下一步。"}</p>
             </div>
             <div className="plan-time">
               <strong>{plan.start_time}–{plan.end_time}</strong>
@@ -189,14 +246,14 @@ export function AIPlannerPage() {
             </div>
             {optionalNodes.length || optionalTasks.length ? (
               <div className="plan-optional">
-                <span>可选任务</span>
+                <span>有余力再做的事</span>
                 {optionalNodes.length
                   ? optionalNodes.map((node) => <p key={node.id}>{node.title}</p>)
                   : optionalTasks.map((task) => <p key={task.id}>{taskActionLabel(task)}</p>)}
               </div>
             ) : null}
             <div className="plan-fallback">
-              <span>低能量备用</span>
+              <span>状态不好时做这个</span>
               <p>{plan.fallback_action}</p>
             </div>
             <div className="plan-review">
@@ -206,7 +263,7 @@ export function AIPlannerPage() {
           </div>
           {feedback ? <p className="form-error">{feedback}</p> : null}
           <button type="button" className="button button--primary button--large" onClick={applyPlan}>
-            采用为今日清单 <ArrowRight size={17} />
+            采用为这一天的计划 <ArrowRight size={17} />
           </button>
         </Section>
       ) : null}

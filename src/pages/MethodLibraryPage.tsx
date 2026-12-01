@@ -140,7 +140,7 @@ export function MethodLibraryPage() {
   return (
     <>
       <PageHeader
-        eyebrow="方法库"
+        eyebrow="应对方法"
         title="63 个方法，按需查一个"
         description="这里只读，不要求照着全部做。只挑一个能放进当前情境的方法。"
       />

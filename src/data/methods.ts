@@ -17,8 +17,8 @@ export const categoryOrder: MethodCategory[] = [
 ];
 
 export const categoryLabels: Record<MethodCategory, string> = {
-  A: "任务捕获",
-  B: "任务澄清",
+  A: "记一件事",
+  B: "拆成下一步",
   C: "任务拆解",
   D: "启动",
   E: "时间管理",
@@ -31,14 +31,14 @@ export const categoryLabels: Record<MethodCategory, string> = {
 
 export const pageLabels: Record<Page, string> = {
   home: "首页",
-  inbox: "任务收集",
-  task_clarifier: "任务澄清",
-  task_detail: "任务树详情",
+  inbox: "记一件事",
+  task_clarifier: "拆成下一步",
+  task_detail: "任务步骤",
   ai_clarifier: "AI 任务访谈",
-  ai_planner: "AI 今日规划",
-  start_mode: "启动模式",
-  rescue_mode: "救援模式",
-  method_library: "方法库"
+  ai_planner: "安排一天",
+  start_mode: "开始做",
+  rescue_mode: "卡住了",
+  method_library: "应对方法"
 };
 
 export function getMethod(methodId?: string | null) {

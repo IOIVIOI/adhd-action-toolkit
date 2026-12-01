@@ -59,13 +59,13 @@ export function RescuePage() {
     return (
       <>
         <PageHeader
-          eyebrow="救援模式"
+          eyebrow="卡住了"
           title="偏移了，可以回来"
           description="先从当前正在做的任务继续，不需要从头责备自己。"
         />
         <EmptyState
           title="当前没有进行中的任务"
-          description="可以先从首页选择一个任务；救援模式不会在空任务上制造压力。"
+          description="可以先从今天选择一个任务；这里不会在空任务上制造压力。"
           actionLabel="回首页"
           onAction={() => navigate("/")}
           icon={<LifeBuoy size={22} />}
@@ -123,7 +123,7 @@ export function RescuePage() {
   return (
     <>
       <PageHeader
-        eyebrow="救援模式"
+        eyebrow="卡住了"
         title="偏移了，可以回来"
         description="从当下发生的地方接回去。这里不追问意志力，只找一个能重新开始的动作。"
       />
@@ -206,7 +206,7 @@ export function RescuePage() {
             {step === 2 ? (
               <Section
                 title="从哪里开始偏的？"
-                description="倒推到最近一个还清楚的节点。可能只是一次“先看一眼手机”。"
+                description="倒推到最近一个还清楚的地方。可能只是一次“先看一眼手机”。"
               >
                 <label className="field">
                   <span>偏移点</span>
@@ -320,7 +320,7 @@ export function RescuePage() {
                   disabled={!nextAction.trim()}
                 >
                   <Sparkles size={18} />
-                  生成恢复动作并进入启动模式
+                  生成恢复动作并开始做
                 </button>
               </Section>
             ) : null}
@@ -346,6 +346,26 @@ export function RescuePage() {
         </div>
       )}
 
+      <Section
+        title="应对方法"
+        description="如果还想看具体做法，可以从当前卡点进入。"
+      >
+        <div className="method-shortcuts">
+          <button type="button" onClick={() => navigate("/methods?category=B")}>
+            <strong>不知道怎么开始</strong>
+            <span>把任务改成一个下一步动作</span>
+          </button>
+          <button type="button" onClick={() => navigate("/methods?category=D")}>
+            <strong>不想开始</strong>
+            <span>把启动门槛降到更低</span>
+          </button>
+          <button type="button" onClick={() => navigate("/methods?category=I")}>
+            <strong>已经偏移了</strong>
+            <span>从偏移点重新接上</span>
+          </button>
+        </div>
+      </Section>
+
       <div className="back-row">
         <button
           type="button"
@@ -360,7 +380,7 @@ export function RescuePage() {
           className="button button--ghost button--compact"
           onClick={() => navigate("/methods?category=I")}
         >
-          查看 I/J 类方法
+          查看应对方法
           <ChevronRight size={15} />
         </button>
       </div>

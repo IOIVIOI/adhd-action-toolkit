@@ -133,7 +133,7 @@ export function AIClarifierPage() {
     setSelectedNodeId(currentId);
     setSkeleton({
       status: "skeleton",
-      summary: "已加载当前任务树，可以继续查看或细化。",
+      summary: "已加载当前任务步骤，可以继续查看或拆分。",
       task_tree: tree,
       recommended_work_package_id:
         recommendedWorkPackage(tree, currentId)?.id ?? currentId,
@@ -158,17 +158,17 @@ export function AIClarifierPage() {
     : undefined;
   const errorCopy =
     error === "AI_QUOTA_EXHAUSTED"
-      ? "本月体验资源已用完。手动任务树、方法库和已有任务仍然可用。"
+      ? "本月体验资源已用完。手动编辑、应对方法和已有任务仍然可用。"
       : error === "AI_AUTH_FAILED"
-        ? "AI 服务配置异常。任务内容已保存，可以改用手动澄清。"
+        ? "AI 服务配置异常。任务内容已保存，可以自己写下一步。"
         : error === "AI_UNAVAILABLE"
-          ? "AI 暂时不可用。可以重试，或改用手动澄清。"
+          ? "AI 暂时不可用。可以重试，或自己写下一步。"
           : error;
   const refineErrorCopy =
     refine?.error === "AI_QUOTA_EXHAUSTED"
-      ? "本月体验资源已用完。任务树仍可手动编辑。"
+      ? "本月体验资源已用完。任务步骤仍可手动编辑。"
       : refine?.error === "AI_AUTH_FAILED"
-        ? "AI 服务配置异常。可以手动编辑当前节点。"
+        ? "AI 服务配置异常。可以手动编辑当前这一步。"
         : refine?.error === "AI_UNAVAILABLE"
           ? "AI 暂时不可用。可以重试或手动编辑。"
           : refine?.error ?? "";
@@ -608,7 +608,7 @@ export function AIClarifierPage() {
     setSelectedNodeId(firstAction.id);
     setNewNodeIds(new Set(merged.map((node) => node.id)));
     setRefine(null);
-    setSaveNotice("当前部分已可启动，任务树已自动保存");
+    setSaveNotice("当前部分可以开始了，任务步骤已自动保存");
     persistTreeState(nextTree, firstAction.id);
     window.setTimeout(() => setNewNodeIds(new Set()), 2400);
   };
@@ -654,7 +654,7 @@ export function AIClarifierPage() {
   const saveCurrentTree = () => {
     if (!selectedTask || !tree.length) return;
     persistTreeState(tree, selectedNodeId);
-    setSaveNotice("任务树已保存，可以随时回来继续");
+    setSaveNotice("任务步骤已保存，可以随时回来继续");
   };
 
   const saveAndOpenDetail = () => {
@@ -733,10 +733,10 @@ export function AIClarifierPage() {
       node.level === "goal"
         ? "目标"
         : node.level === "deliverable"
-          ? "交付物"
+          ? "作业成果"
           : node.level === "work_package"
-            ? "工作包"
-            : "动作";
+            ? "任务部分"
+            : "下一步动作";
     const clarificationState =
       node.level === "work_package"
         ? node.status === "done"
@@ -751,7 +751,7 @@ export function AIClarifierPage() {
             className="task-tree-toggle"
             onClick={() => toggleNode(node.id)}
             disabled={!children.length}
-            aria-label={collapsed ? "展开节点" : "折叠节点"}
+            aria-label={collapsed ? "展开步骤" : "折叠步骤"}
           >
             {children.length ? (collapsed ? "+" : "−") : "·"}
           </button>
@@ -783,17 +783,17 @@ export function AIClarifierPage() {
       <>
         <PageHeader
           eyebrow="AI 任务规划"
-          title="先搭骨架，再逐块澄清"
+          title="先搭骨架，再逐块拆分"
           description="AI 先整理主要部分，再只深入当前选中的一个部分。"
         />
-        <Section title="选择要澄清的任务" description="原始文字不会改变。">
+        <Section title="选择要拆的任务" description="原始文字不会改变。">
           {candidates.length === 0 ? (
             <button
               type="button"
               className="button button--primary"
               onClick={() => navigate("/inbox")}
             >
-              先去捕获任务
+              先去记一件事
             </button>
           ) : (
             <ul className="picker-list">
@@ -819,7 +819,7 @@ export function AIClarifierPage() {
     <>
       <PageHeader
         eyebrow="AI 任务规划 · B01 + B02"
-        title="先搭骨架，再逐块澄清"
+        title="先搭骨架，再逐块拆分"
         description={`原话：${selectedTask.raw_text}`}
         actions={
           <button
@@ -828,7 +828,7 @@ export function AIClarifierPage() {
             onClick={() => navigate(`/clarify?taskId=${selectedTask.id}`)}
           >
             <ArrowLeft size={16} />
-            改用手动澄清
+            自己写下一步
           </button>
         }
       />
@@ -923,7 +923,7 @@ export function AIClarifierPage() {
             <div className="ai-mode-picker">
               <button type="button" onClick={() => startInterview("quick")}>
                 <strong>快速整理</strong>
-                <span>最多 3 问搭骨架，并把推荐部分拆到可启动</span>
+                <span>最多 3 问搭骨架，并把推荐部分拆到可以开始</span>
               </button>
               <button type="button" onClick={() => startInterview("deep")}>
                 <strong>深入拆解</strong>
@@ -958,7 +958,7 @@ export function AIClarifierPage() {
                   className="button button--ghost button--compact"
                   onClick={() => navigate(`/clarify?taskId=${selectedTask.id}`)}
                 >
-                  改用手动澄清
+                  自己写下一步
                 </button>
               </div>
             </div>
@@ -1020,8 +1020,8 @@ export function AIClarifierPage() {
                 <h2>{skeleton.summary}</h2>
                 <div className="skeleton-stats">
                   <span>已完成 {stats.done}/{stats.total} 个部分</span>
-                  <span>可启动 {stats.ready} 个</span>
-                  <span>待拆解 {stats.pending} 个</span>
+                  <span>可以开始 {stats.ready} 个</span>
+                  <span>还没细拆 {stats.pending} 个</span>
                 </div>
                 {selectedPart ? (
                   <p className="skeleton-current">
@@ -1037,7 +1037,7 @@ export function AIClarifierPage() {
               <div className="task-tree-editor">
                 <div className="task-tree-editor-head">
                   <span className="status-label">任务骨架</span>
-                  <span>点击一个部分，只看这个部分的澄清</span>
+                  <span>点击一个部分，只看这个部分的拆分</span>
                 </div>
                 <ul className="task-tree-graph">
                   {(childrenByParent.get(null) ?? []).map(renderTreeNode)}
@@ -1045,7 +1045,7 @@ export function AIClarifierPage() {
                 {selectedNode ? (
                   <div className="task-tree-node-edit">
                     <label className="field">
-                      <span>节点名称</span>
+                      <span>这一步名称</span>
                       <input
                         value={selectedNode.title}
                         onChange={(event) => updateSelectedNode({ title: event.target.value })}
@@ -1054,12 +1054,12 @@ export function AIClarifierPage() {
                     {(selectedNode.level === "work_package" ||
                       selectedNode.level === "action") && (
                       <label className="field">
-                        <span>动作</span>
+                        <span>下一步动作</span>
                         <textarea
                           rows={2}
                           value={selectedNode.action ?? ""}
                           onChange={(event) => updateSelectedNode({ action: event.target.value })}
-                          placeholder="选中动作节点时可编辑"
+                          placeholder="选中下一步动作时可编辑"
                         />
                       </label>
                     )}
@@ -1076,7 +1076,7 @@ export function AIClarifierPage() {
                     disabled={loading || !selectedNode}
                   >
                     <Sparkles size={16} />
-                    澄清选中的部分
+                    和 AI 拆选中部分
                   </button>
                   <button
                     type="button"
@@ -1088,7 +1088,7 @@ export function AIClarifierPage() {
                     完成本部分
                   </button>
                   <button type="button" className="button button--secondary" onClick={saveCurrentTree}>
-                    保存当前任务树
+                    保存任务步骤
                   </button>
                   <button type="button" className="button button--secondary" onClick={saveAndOpenDetail}>
                     保存并查看详情
@@ -1107,7 +1107,7 @@ export function AIClarifierPage() {
               {refine ? (
                 <div className="node-refine-panel">
                   <div className="refine-breadcrumb">
-                    任务骨架 <span>›</span> {refinePart?.title ?? "当前部分"} <span>›</span> 单部分澄清
+                    任务骨架 <span>›</span> {refinePart?.title ?? "当前部分"} <span>›</span> 单部分拆分
                   </div>
                   <div className="ai-status-progress">
                     <span style={{ width: `${refine.proposal ? 100 : refine.question?.progress ?? 20}%` }} />
@@ -1195,7 +1195,7 @@ export function AIClarifierPage() {
                     <div className="refine-preview">
                       <span className="status-label">局部细化提案</span>
                       <p>{refine.proposal.summary}</p>
-                      <strong>将为当前部分新增 {refine.proposal.nodes.length} 个节点</strong>
+                      <strong>将为当前部分新增 {refine.proposal.nodes.length} 个步骤</strong>
                       <ul>
                         {refine.proposal.nodes.map((node) => (
                           <li key={node.id}>{node.title}</li>
@@ -1266,7 +1266,7 @@ export function AIClarifierPage() {
           ) : (
             <div className="ai-status-summary">
               <span>正在搭骨架</span>
-              <p>先确认交付物和范围。最多 3 个关键问题，信息足够就直接生成主要部分。</p>
+              <p>先确认最终要交的东西和范围。最多 3 个关键问题，信息足够就直接生成主要部分。</p>
             </div>
           )}
           {question?.checkpoint ? (

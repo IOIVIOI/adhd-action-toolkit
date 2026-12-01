@@ -50,7 +50,7 @@ export function TaskClarifierPage() {
   useEffect(() => {
     const guard = () => {
       if (!dirtyRef.current) return true;
-      return window.confirm("这次澄清还没有保存。要离开并保留未保存内容吗？");
+      return window.confirm("这次修改还没有保存。要离开当前页面吗？");
     };
     setNavigationGuard(guard);
     return () => setNavigationGuard(null);
@@ -128,20 +128,20 @@ export function TaskClarifierPage() {
     return (
       <>
         <PageHeader
-          eyebrow="任务澄清"
+          eyebrow="拆成下一步"
           title="把大任务变成下一步"
           description="选一条任务，把它改写成一个现在能执行的动作。"
         />
         {candidates.length === 0 ? (
           <EmptyState
-            title="先有一条要澄清的任务"
-            description="去任务收集页选一条模糊或过大的任务，再回来把它改写成具体动作。"
-            actionLabel="去任务收集页"
+            title="先有一条需要拆解的任务"
+            description="去“记一件事”里选一条任务，再回来把它改写成一个具体动作。"
+            actionLabel="去记一件事"
             onAction={() => navigate("/inbox")}
             icon={<ListFilter size={22} />}
           />
         ) : (
-          <Section title="选择要澄清的任务" description="原始文字不会改变。">
+          <Section title="选择要拆的任务" description="原始文字不会改变。">
             <ul className="picker-list">
               {candidates.map((task) => (
                 <li key={task.id}>
@@ -157,7 +157,7 @@ export function TaskClarifierPage() {
                   >
                     <span>
                       {task.raw_text}
-                      {task.task_tree?.length ? " · 查看任务树" : ""}
+                      {task.task_tree?.length ? " · 查看任务步骤" : ""}
                     </span>
                     <ArrowRight size={17} />
                   </button>
@@ -173,7 +173,7 @@ export function TaskClarifierPage() {
   return (
     <>
       <PageHeader
-        eyebrow="任务澄清 · 方法 B01 + B02"
+        eyebrow="拆成下一步 · 方法 B01 + B02"
         title="小到可以现在开始"
         description="不是把任务美化，而是把动作说清楚。第一小步越朴素越好。"
         actions={
@@ -184,7 +184,7 @@ export function TaskClarifierPage() {
               onClick={() => navigate(`/ai-clarify?taskId=${selectedTask.id}`)}
             >
               <Sparkles size={16} />
-              AI 访谈澄清
+              和 AI 拆任务
             </button>
             <button
               type="button"
@@ -192,7 +192,7 @@ export function TaskClarifierPage() {
               onClick={() => navigate("/inbox")}
             >
               <ArrowLeft size={16} />
-              回任务收集
+              回“记一件事”
             </button>
           </>
         }
@@ -211,7 +211,7 @@ export function TaskClarifierPage() {
             description="把一个名词目标改写成动词开头的一句话，写到你看见就知道手该做什么。这一步是「定义」，不是「拆分」。"
           >
             <label className="field">
-              <span>澄清后的任务名</span>
+              <span>任务名称</span>
               <input
                 value={title}
                 onChange={(event) => {
@@ -321,16 +321,16 @@ export function TaskClarifierPage() {
 
           <div className="save-bar">
             <div>
-              <strong>{dirty ? "有改动尚未保存" : "澄清结果已准备好"}</strong>
-              <span>保存后会进入启动模式，不会自动开始计时。</span>
+              <strong>{dirty ? "有改动尚未保存" : "下一步已准备好"}</strong>
+              <span>保存后会进入“开始做”，不会自动开始计时。</span>
             </div>
             <div className="save-bar__actions">
               <button type="button" className="button button--primary" onClick={() => save(false)}>
                 <Check size={16} />
-                保存任务树
+                保存下一步
               </button>
               <button type="button" className="button button--secondary" onClick={() => save(true)}>
-                保存并现在启动
+                保存并开始做
               </button>
             </div>
           </div>

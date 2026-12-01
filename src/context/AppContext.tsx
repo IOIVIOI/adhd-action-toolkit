@@ -7,6 +7,7 @@ import {
   useState
 } from "react";
 import { createId } from "../lib/id";
+import { localDateKey } from "../lib/date";
 import { storageKey } from "../lib/storage";
 import type {
   ClarificationStep,
@@ -24,7 +25,7 @@ const STORAGE_KEY = storageKey("v1");
 interface StoredState {
   tasks: Task[];
   sessions: Session[];
-  dailyPlan: DailyPlan | null;
+  dailyPlans: Record<string, DailyPlan>;
 }
 
 interface AppContextValue extends StoredState {
@@ -46,7 +47,8 @@ interface AppContextValue extends StoredState {
     steps: ClarificationStep[]
   ) => void;
   saveDailyPlan: (plan: DailyPlan) => void;
-  clearDailyPlan: () => void;
+  getDailyPlan: (date?: string) => DailyPlan | null;
+  clearDailyPlan: (date?: string) => void;
   startSession: (taskId: string, mode: SessionMode, methodId: string) => string;
   finishSession: (
     sessionId: string,
@@ -58,17 +60,37 @@ interface AppContextValue extends StoredState {
 const AppContext = createContext<AppContextValue | null>(null);
 
 function emptyState(): StoredState {
-  return { tasks: [], sessions: [], dailyPlan: null };
+  return { tasks: [], sessions: [], dailyPlans: {} };
 }
 
 function readState(): StoredState {
   const raw = window.localStorage.getItem(STORAGE_KEY);
   if (!raw) return emptyState();
-  const parsed = JSON.parse(raw) as Partial<StoredState>;
+  const parsed = JSON.parse(raw) as Partial<StoredState> & {
+    dailyPlan?: DailyPlan | null;
+  };
+  const dailyPlans =
+    parsed.dailyPlans && typeof parsed.dailyPlans === "object"
+      ? parsed.dailyPlans
+      : {};
+  if (parsed.dailyPlan?.date && !dailyPlans[parsed.dailyPlan.date]) {
+    dailyPlans[parsed.dailyPlan.date] = parsed.dailyPlan;
+  }
   return {
     tasks: Array.isArray(parsed.tasks) ? parsed.tasks : [],
     sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
-    dailyPlan: parsed.dailyPlan ?? null
+    dailyPlans
+  };
+}
+
+function removeTaskFromPlan(plan: DailyPlan, taskId: string): DailyPlan {
+  return {
+    ...plan,
+    anchor_task_id:
+      plan.anchor_task_id === taskId ? null : plan.anchor_task_id,
+    anchor_node_id:
+      plan.anchor_task_id === taskId ? null : plan.anchor_node_id,
+    optional_task_ids: plan.optional_task_ids.filter((id) => id !== taskId)
   };
 }
 
@@ -162,18 +184,64 @@ export function AppProvider({ children }: PropsWithChildren) {
         const task = state.tasks.find((item) => item.id === taskId);
         if (!task) return { ok: false, message: "没有找到这条任务。" };
         if (task.is_today) return { ok: true };
-        if (state.tasks.filter((item) => item.is_today).length >= 5) {
+        const todayPlan = state.dailyPlans[localDateKey()];
+        const plannedIds = new Set(
+          todayPlan
+            ? [
+                todayPlan.anchor_task_id,
+                ...todayPlan.optional_task_ids
+              ].filter((id): id is string => Boolean(id))
+            : []
+        );
+        if (plannedIds.has(taskId)) return { ok: true };
+        const todayCount = state.tasks.filter(
+          (item) => item.is_today || plannedIds.has(item.id)
+        ).length;
+        if (todayCount >= 5) {
           return {
             ok: false,
-            message: "今日清单已经满 5 条。先完成或移出一条，再添加新的。"
+            message: "今天清单已经满 5 条。先完成或移出一条，再添加新的。"
           };
         }
         updateTask(taskId, { is_today: true });
         return { ok: true };
       },
-      removeToday: (taskId) => updateTask(taskId, { is_today: false }),
-      completeTask: (taskId) =>
-        updateTask(taskId, { status: "done", is_today: false }),
+      removeToday: (taskId) => {
+        updateTask(taskId, { is_today: false });
+        const date = localDateKey();
+        setState((current) => ({
+          ...current,
+          dailyPlans: {
+            ...current.dailyPlans,
+            ...(current.dailyPlans[date]
+              ? {
+                  [date]: removeTaskFromPlan(
+                    current.dailyPlans[date],
+                    taskId
+                  )
+                }
+              : {})
+          }
+        }));
+      },
+      completeTask: (taskId) => {
+        updateTask(taskId, { status: "done", is_today: false });
+        const date = localDateKey();
+        setState((current) => ({
+          ...current,
+          dailyPlans: {
+            ...current.dailyPlans,
+            ...(current.dailyPlans[date]
+              ? {
+                  [date]: removeTaskFromPlan(
+                    current.dailyPlans[date],
+                    taskId
+                  )
+                }
+              : {})
+          }
+        }));
+      },
       undoComplete: (taskId) => {
         const task = state.tasks.find((item) => item.id === taskId);
         updateTask(taskId, {
@@ -198,10 +266,18 @@ export function AppProvider({ children }: PropsWithChildren) {
         });
       },
       saveDailyPlan: (plan) => {
-        setState((current) => ({ ...current, dailyPlan: plan }));
+        setState((current) => ({
+          ...current,
+          dailyPlans: { ...current.dailyPlans, [plan.date]: plan }
+        }));
       },
-      clearDailyPlan: () => {
-        setState((current) => ({ ...current, dailyPlan: null }));
+      getDailyPlan: (date = localDateKey()) => state.dailyPlans[date] ?? null,
+      clearDailyPlan: (date = localDateKey()) => {
+        setState((current) => {
+          const dailyPlans = { ...current.dailyPlans };
+          delete dailyPlans[date];
+          return { ...current, dailyPlans };
+        });
       },
       startSession: (taskId, mode, methodId) => {
         const sessionId = createId("session");
@@ -253,12 +329,12 @@ export function taskActionLabel(task: Task) {
 
 export function taskStatusLabel(status: TaskStatus) {
   const labels: Record<TaskStatus, string> = {
-    inbox: "待处理",
-    clarified: "已澄清",
-    ready: "可启动",
+    inbox: "还没拆",
+    clarified: "已有下一步",
+    ready: "可以开始",
     in_progress: "进行中",
     done: "已完成",
-    deferred: "稍后"
+    deferred: "先放着"
   };
   return labels[status];
 }

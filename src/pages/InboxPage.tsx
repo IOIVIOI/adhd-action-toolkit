@@ -16,12 +16,27 @@ import {
   useRef,
   useState
 } from "react";
-import { EmptyState, PageHeader, Section } from "../components/ui";
+import {
+  EmptyState,
+  PageHeader,
+  Section,
+  StatusPills,
+  type StatusPillOption
+} from "../components/ui";
 import { taskStatusLabel, useApp } from "../context/AppContext";
 import { detectReferral, type ReferralResult } from "../lib/safety";
 import { useRouter } from "../router";
 import type { Task, TaskStatus } from "../types";
 import { ReferralNotice } from "../components/ui";
+
+const taskStatusOptions: StatusPillOption<TaskStatus>[] = [
+  { value: "inbox", label: "还没拆", tone: "neutral" },
+  { value: "clarified", label: "已有下一步", tone: "blue" },
+  { value: "ready", label: "可以开始", tone: "blue" },
+  { value: "in_progress", label: "进行中", tone: "blue" },
+  { value: "done", label: "已完成", tone: "green" },
+  { value: "deferred", label: "先放着", tone: "amber" }
+];
 
 interface SpeechRecognitionLike {
   lang: string;
@@ -85,7 +100,7 @@ export function InboxPage() {
     }
     setText("");
     setReferral(null);
-    setFeedback("已放进任务收集，原始文字保持不变。");
+    setFeedback("已记下来，原始文字保持原样。");
     window.setTimeout(() => setFeedback(""), 2400);
     inputRef.current?.focus();
   };
@@ -93,11 +108,11 @@ export function InboxPage() {
   const addToday = (task: Task) => {
     const result = markToday(task.id);
     if (!result.ok) {
-      setLimitMessage(result.message ?? "今日清单暂时不能添加。");
+      setLimitMessage(result.message ?? "今天清单暂时不能添加。");
       window.setTimeout(() => setLimitMessage(""), 3200);
       return;
     }
-    setFeedback("已放进今日清单。");
+    setFeedback("已放到今天。");
     window.setTimeout(() => setFeedback(""), 2200);
   };
 
@@ -178,7 +193,7 @@ export function InboxPage() {
   return (
     <>
       <PageHeader
-        eyebrow="任务收集"
+        eyebrow="记一件事"
         title="先把事情倒出来"
         description="不用排序，不用写完整，也不用决定什么时候做。原始文字会保留下来。"
       />
@@ -210,7 +225,7 @@ export function InboxPage() {
               disabled={!text.trim()}
             >
               <Send size={16} />
-              放进任务收集
+              记下来
             </button>
           </div>
         </form>
@@ -237,13 +252,13 @@ export function InboxPage() {
       </section>
 
       <Section
-        title="任务列表"
-        description={`${inboxTasks.length} 条任务。原始文字默认保留，你可以随时修改状态或删除。`}
+        title="已经记下的事"
+        description={`${inboxTasks.length} 条。现在不用全部处理，先决定哪一件需要下一步。`}
       >
         {inboxTasks.length === 0 ? (
           <EmptyState
-            title="任务收集是空的"
-            description="把想做的事、怕忘的事都倒进来，不用现在做。"
+            title="还没有记下任何事"
+            description="把想做的事、怕忘的事放到这里，不用现在整理。"
             icon={<Inbox size={22} />}
           />
         ) : (
@@ -274,7 +289,7 @@ export function InboxPage() {
                     disabled={task.is_today}
                   >
                     <CalendarPlus size={15} />
-                    {task.is_today ? "已在今日" : "标记今日"}
+                    {task.is_today ? "已放到今天" : "放到今天"}
                   </button>
                   <button
                     type="button"
@@ -283,12 +298,12 @@ export function InboxPage() {
                       navigate(
                         task.task_tree?.length
                           ? `/task?taskId=${task.id}`
-                          : `/clarify?taskId=${task.id}`
+                          : `/ai-clarify?taskId=${task.id}`
                       )
                     }
                   >
                     <ListFilter size={15} />
-                    {task.task_tree?.length ? "查看任务树" : "去澄清"}
+                    {task.task_tree?.length ? "查看任务步骤" : "拆成下一步"}
                   </button>
                   <button
                     type="button"
@@ -297,7 +312,7 @@ export function InboxPage() {
                     disabled={task.status === "deferred"}
                   >
                     <Timer size={15} />
-                    稍后
+                    先放着
                   </button>
                   <button
                     type="button"
@@ -319,31 +334,23 @@ export function InboxPage() {
                       />
                     </label>
                     <label className="field">
-                      <span>澄清标题</span>
+                      <span>任务名称</span>
                       <input value={editTitle} onChange={(event) => setEditTitle(event.target.value)} />
                     </label>
                     <label className="field">
-                      <span>当前动作</span>
+                      <span>下一步动作</span>
                       <textarea
                         value={editAction}
                         rows={2}
                         onChange={(event) => setEditAction(event.target.value)}
                       />
                     </label>
-                    <label className="field">
-                      <span>状态</span>
-                      <select
-                        value={editStatus}
-                        onChange={(event) => setEditStatus(event.target.value as TaskStatus)}
-                      >
-                        <option value="inbox">待处理</option>
-                        <option value="clarified">已澄清</option>
-                        <option value="ready">可启动</option>
-                        <option value="in_progress">进行中</option>
-                        <option value="done">已完成</option>
-                        <option value="deferred">稍后</option>
-                      </select>
-                    </label>
+                    <StatusPills
+                      value={editStatus}
+                      options={taskStatusOptions}
+                      onChange={setEditStatus}
+                      label="做到哪一步"
+                    />
                     <div className="inbox-editor__actions">
                       <button type="button" className="button button--primary button--compact" onClick={saveEdit}>
                         保存修改

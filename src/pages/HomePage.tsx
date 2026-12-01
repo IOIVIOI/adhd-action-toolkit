@@ -15,6 +15,7 @@ import { useEffect, useMemo, useState } from "react";
 import { EmptyState, PageHeader, Section } from "../components/ui";
 import { taskActionLabel, useApp } from "../context/AppContext";
 import { useRouter } from "../router";
+import { addDays, formatChineseDate, localDateKey } from "../lib/date";
 import { storageKey } from "../lib/storage";
 import type { Quadrant, Task } from "../types";
 
@@ -48,8 +49,8 @@ const quadrantMeta: Array<{
   },
   {
     id: "later",
-    title: "稍后或放下",
-    shortTitle: "稍后",
+    title: "先放着或放下",
+    shortTitle: "先放",
     description: "不紧急也不重要",
     guidance: "可以放下"
   }
@@ -62,7 +63,8 @@ export function HomePage() {
   const { location, navigate } = useRouter();
   const {
     tasks,
-    dailyPlan,
+    dailyPlans,
+    getDailyPlan,
     clearDailyPlan,
     markToday,
     removeToday,
@@ -70,6 +72,13 @@ export function HomePage() {
     undoComplete,
     updateTask
   } = useApp();
+  const todayKey = localDateKey();
+  const todayPlan = getDailyPlan(todayKey);
+  const tomorrowKey = addDays(todayKey, 1);
+  const tomorrowPlan = dailyPlans[tomorrowKey] ?? null;
+  const tomorrowAnchor = tomorrowPlan?.anchor_task_id
+    ? tasks.find((task) => task.id === tomorrowPlan.anchor_task_id) ?? null
+    : null;
   const [feedback, setFeedback] = useState("");
   const [limitMessage, setLimitMessage] = useState("");
   const [removedToday, setRemovedToday] = useState<{
@@ -102,11 +111,24 @@ export function HomePage() {
   };
 
   const todayTasks = useMemo(
-    () =>
-      tasks
-        .filter((task) => task.is_today && task.status !== "done")
-        .sort((a, b) => a.created_at.localeCompare(b.created_at)),
-    [tasks]
+    () => {
+      const plannedIds = new Set(
+        todayPlan
+          ? [
+              todayPlan.anchor_task_id,
+              ...todayPlan.optional_task_ids
+            ].filter((id): id is string => Boolean(id))
+          : []
+      );
+      return tasks
+        .filter(
+          (task) =>
+            task.status !== "done" &&
+            (task.is_today || plannedIds.has(task.id))
+        )
+        .sort((a, b) => a.created_at.localeCompare(b.created_at));
+    },
+    [tasks, todayPlan]
   );
   const activeTodayTask =
     todayTasks.find((task) => task.id === activeTodayId) ??
@@ -158,7 +180,7 @@ export function HomePage() {
   const addToToday = (task: Task) => {
     const result = markToday(task.id);
     if (!result.ok) {
-      setLimitMessage(result.message ?? "今日清单暂时不能添加。");
+      setLimitMessage(result.message ?? "今天清单暂时不能添加。");
       window.setTimeout(() => setLimitMessage(""), 3200);
     }
   };
@@ -168,40 +190,51 @@ export function HomePage() {
       <PageHeader
         eyebrow={formatToday()}
         title="今天只看下一步"
-        description="清单替你记住，页面替你把任务缩小。今日清单最多 5 条。"
+        description="先选现在最需要的事，页面只帮你处理下一步。"
         actions={
-          <>
-            <button
-              type="button"
-              className="button button--secondary"
-              onClick={() => navigate("/ai-plan")}
-            >
-              <Sparkles size={16} />
-              AI 规划今天
-            </button>
-            <button
-              type="button"
-              className="button button--secondary"
-              onClick={() => navigate("/inbox")}
-            >
-              <CalendarPlus size={16} />
-              捕获任务
-            </button>
-            <button
-              type="button"
-              className="button button--primary"
-              onClick={() =>
-                activeTodayTask
-                  ? navigate(`/start?taskId=${activeTodayTask.id}`)
-                  : navigate("/inbox")
-              }
-            >
-              <Play size={16} />
-              开始下一步
-            </button>
-          </>
+          <button
+            type="button"
+            className="button button--primary"
+            onClick={() =>
+              activeTodayTask
+                ? navigate(`/start?taskId=${activeTodayTask.id}`)
+                : navigate("/inbox")
+            }
+          >
+            <Play size={16} />
+            {activeTodayTask ? "开始这一小步" : "记一件事"}
+          </button>
         }
       />
+
+      <section className="home-choice" aria-label="你现在最需要什么">
+        <div className="home-choice__head">
+          <span className="status-label">现在从这里选</span>
+          <h2>你现在最需要什么？</h2>
+        </div>
+        <div className="home-choice__grid">
+          <button type="button" onClick={() => navigate("/inbox")}>
+            <Inbox size={20} />
+            <strong>我有件事怕忘</strong>
+            <span>先记下来，不用现在整理</span>
+          </button>
+          <button type="button" onClick={() => navigate("/ai-clarify")}>
+            <Sparkles size={20} />
+            <strong>不知道怎么开始</strong>
+            <span>和 AI 一起拆成下一步</span>
+          </button>
+          <button type="button" onClick={() => navigate("/ai-plan")}>
+            <CalendarPlus size={20} />
+            <strong>想安排某一天</strong>
+            <span>今天、明天或其他日期</span>
+          </button>
+          <button type="button" onClick={() => navigate("/rescue")}>
+            <LifeBuoy size={20} />
+            <strong>我卡住了</strong>
+            <span>先看看怎么重新接上</span>
+          </button>
+        </div>
+      </section>
 
       {showWelcome ? (
         <section className="welcome-card">
@@ -220,10 +253,10 @@ export function HomePage() {
             </button>
           </div>
           <ol className="welcome-steps">
-            <li><strong>收集</strong><span>把脑子里的事倒进来，不用现在做</span></li>
-            <li><strong>澄清</strong><span>把一件事写成“现在就能做的具体动作”</span></li>
-            <li><strong>启动</strong><span>先做 10 分钟，或只做 2 分钟</span></li>
-            <li><strong>救援</strong><span>卡住了就回来，从这里重新接上</span></li>
+            <li><strong>记下来</strong><span>把怕忘的事放到页面上</span></li>
+            <li><strong>拆一步</strong><span>不清楚怎么做时，和 AI 拆成下一步</span></li>
+            <li><strong>开始做</strong><span>先做 10 分钟，或只做 2 分钟</span></li>
+            <li><strong>卡住了</strong><span>偏移了就回来，不从头责备自己</span></li>
           </ol>
           <button
             type="button"
@@ -248,14 +281,14 @@ export function HomePage() {
       ) : null}
       {removedToday ? (
         <div className="toast" role="status">
-          <span>已从今日移出</span>
+          <span>已从今天移出</span>
           <button
             type="button"
             className="text-button"
             onClick={() => {
               const result = markToday(removedToday.task.id);
               if (!result.ok) {
-                setLimitMessage(result.message ?? "今日清单已满，无法撤销。");
+                setLimitMessage(result.message ?? "今天清单已满，无法撤销。");
               }
               setRemovedToday(null);
             }}
@@ -265,17 +298,44 @@ export function HomePage() {
         </div>
       ) : null}
 
-      {dailyPlan ? (
-        <section className="daily-plan-banner">
+      {tomorrowPlan ? (
+        <section className="daily-plan-banner daily-plan-banner--future">
           <div>
-            <span className="status-label">AI 今日计划</span>
-            <strong>{dailyPlan.start_time}–{dailyPlan.end_time}</strong>
-            <p>{dailyPlan.summary}</p>
+            <span className="status-label">明天已有计划</span>
+            <strong>{formatChineseDate(tomorrowKey)}</strong>
+            <p>
+              {[
+                tomorrowPlan.anchor_task_id,
+                ...tomorrowPlan.optional_task_ids
+              ].filter(Boolean).length}{" "}
+              件事，先保证
+              {tomorrowAnchor
+                ? `“${taskActionLabel(tomorrowAnchor)}”`
+                : "一件重点"}
+              。
+            </p>
           </div>
           <button
             type="button"
             className="button button--ghost button--compact"
-            onClick={clearDailyPlan}
+            onClick={() => navigate(`/ai-plan?date=${tomorrowKey}`)}
+          >
+            查看或调整
+          </button>
+        </section>
+      ) : null}
+
+      {todayPlan ? (
+        <section className="daily-plan-banner">
+          <div>
+            <span className="status-label">今天的计划</span>
+            <strong>{todayPlan.start_time}–{todayPlan.end_time}</strong>
+            <p>{todayPlan.summary}</p>
+          </div>
+          <button
+            type="button"
+            className="button button--ghost button--compact"
+            onClick={() => clearDailyPlan(todayKey)}
           >
             清除计划
           </button>
@@ -284,9 +344,9 @@ export function HomePage() {
 
       {openTasks.length === 0 ? (
         <EmptyState
-          title="今天还没有任务"
-          description="先把脑子里的事倒进任务收集，不用现在整理，也不用立刻做。"
-          actionLabel="去任务收集页倾倒任务"
+          title="今天还没有安排"
+          description="先把怕忘的事记下来，不用现在整理，也不用立刻做。"
+          actionLabel="去记一件事"
           onAction={() => navigate("/inbox")}
           icon={<Inbox size={22} />}
         />
@@ -302,7 +362,7 @@ export function HomePage() {
                 <div
                   className="next-task__switch"
                   role="group"
-                  aria-label="切换今日任务"
+                  aria-label="切换今天任务"
                 >
                   <button
                     type="button"
@@ -343,7 +403,7 @@ export function HomePage() {
                   </>
                 ) : (
                   <p>
-                    这条还不够具体。先用一小步把它变成现在能执行的动作。
+                    这条还不够具体。先用一小步把它变成现在能执行的下一步动作。
                   </p>
                 )}
                 <div className="action-row">
@@ -387,7 +447,7 @@ export function HomePage() {
                       }
                     >
                       <ListFilter size={16} />
-                      {activeTodayTask.task_tree?.length ? "查看任务树" : "先澄清"}
+                      {activeTodayTask.task_tree?.length ? "查看任务步骤" : "先拆这一步"}
                     </button>
                   )}
                   <button
@@ -404,8 +464,8 @@ export function HomePage() {
               </>
             ) : (
               <>
-                <h2>今日清单还是空的</h2>
-                <p>从待处理任务里挑一件放进今天，或者先捕获新任务。</p>
+                <h2>今天清单还是空的</h2>
+                <p>从待处理任务里挑一件放进今天，或者先记一件事。</p>
                 <button
                   type="button"
                   className="button button--primary"
@@ -419,7 +479,7 @@ export function HomePage() {
           </section>
 
           <Section
-            title="今日清单"
+            title="今天清单"
             description="每次完成一条，页面会自动聚焦剩下的事。"
             className="today-section"
             action={
@@ -465,7 +525,7 @@ export function HomePage() {
                         {taskActionLabel(task)}
                       </button>
                       <span className="task-row__meta">
-                        {task.clarified_action ? "已澄清" : "待澄清"} ·{" "}
+                        {task.clarified_action ? "有下一步" : "还没拆"} ·{" "}
                         {task.priority === "high"
                           ? "高优先"
                           : task.priority === "low"
@@ -487,8 +547,8 @@ export function HomePage() {
                         );
                         setRemovedToday({ task, timer });
                       }}
-                      aria-label="从今日移除"
-                      title="从今日移除"
+                      aria-label="从今天移除"
+                      title="从今天移除"
                     >
                       <X size={17} />
                     </button>
@@ -497,7 +557,7 @@ export function HomePage() {
               </ul>
             ) : (
               <p className="inline-empty">
-                还没有标记“今日”的任务。去任务收集页选择一件，今日清单最多保留 5 条。
+                还没有放到今天的任务。去“记一件事”里选择一件，今天最多保留 5 条。
               </p>
             )}
           </Section>
@@ -507,7 +567,7 @@ export function HomePage() {
       {doneTasks.length > 0 ? (
         <Section
           title={`已完成 ${doneTasks.length} 件`}
-          description="做完划掉，沉到这里。可以回看，也可以撤销回到今日。"
+          description="做完划掉，沉到这里。可以回看，也可以撤销回到今天。"
           action={
             <button
               type="button"
@@ -631,7 +691,7 @@ export function HomePage() {
                               className="text-button"
                               onClick={() => addToToday(task)}
                             >
-                              放今日
+                              放到今天
                             </button>
                           ) : null}
                         </div>
@@ -646,36 +706,6 @@ export function HomePage() {
         </Section>
       ) : null}
 
-      <section className="mode-strip" aria-label="模式入口">
-        <button type="button" onClick={() => navigate("/inbox")}>
-          <Inbox size={18} />
-          <span>
-            <strong>捕获</strong>
-            <small>先卸下脑子里的事</small>
-          </span>
-        </button>
-        <button type="button" onClick={() => navigate("/clarify")}>
-          <ListFilter size={18} />
-          <span>
-            <strong>澄清</strong>
-            <small>变成一个动作</small>
-          </span>
-        </button>
-        <button type="button" onClick={() => navigate("/start")}>
-          <Play size={18} />
-          <span>
-            <strong>启动</strong>
-            <small>先做 10 或 2 分钟</small>
-          </span>
-        </button>
-        <button type="button" onClick={() => navigate("/rescue")}>
-          <LifeBuoy size={18} />
-          <span>
-            <strong>救援</strong>
-            <small>偏移了就回来</small>
-          </span>
-        </button>
-      </section>
     </>
   );
 }

@@ -101,7 +101,7 @@ export function nextWorkPackage(
 export function clarificationStateLabel(
   state: ClarificationState | undefined
 ): string {
-  if (state === "ready") return "可启动";
-  if (state === "clarifying") return "正在澄清";
-  return "待拆解";
+  if (state === "ready") return "可以开始";
+  if (state === "clarifying") return "正在拆分";
+  return "还没细拆";
 }

@@ -127,9 +127,9 @@ export function StartModePage() {
     return (
       <>
         <PageHeader
-          eyebrow="启动模式"
+          eyebrow="开始做"
           title="先迈出第一步"
-          description="选择一条已澄清任务，再决定用哪种方式启动。"
+          description="选择一条已有下一步的任务，再决定怎么开始。"
         />
         {candidates.length > 0 ? (
           <Section title="选择要启动的任务">
@@ -149,9 +149,9 @@ export function StartModePage() {
           </Section>
         ) : (
           <EmptyState
-            title="还没有可启动的任务"
-            description="先去任务收集页捕获，或者去任务澄清页整理一个任务。"
-            actionLabel="去任务收集页"
+            title="还没有可以开始的任务"
+            description="先去“记一件事”里添加任务，或者和 AI 拆出一个下一步。"
+            actionLabel="去记一件事"
             onAction={() => navigate("/inbox")}
             icon={<Play size={22} />}
           />
@@ -253,7 +253,7 @@ export function StartModePage() {
   return (
     <>
       <PageHeader
-        eyebrow="启动模式"
+        eyebrow="开始做"
         title={
           timerActive
             ? effectiveTimer?.methodId === "D02"

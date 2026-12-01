@@ -1,11 +1,9 @@
 import {
-  BookOpen,
   CalendarCheck,
   CircleHelp,
   House,
   Inbox,
   LifeBuoy,
-  ListFilter,
   Play,
   Plus,
   Route,
@@ -23,19 +21,15 @@ import { useRouter } from "../router";
 import { ReferralNotice } from "./ui";
 
 const navItems = [
-  { path: "/", label: "首页", shortLabel: "首页", icon: House },
-  { path: "/inbox", label: "任务收集", shortLabel: "收集", icon: Inbox },
-  { path: "/clarify", label: "任务澄清", shortLabel: "澄清", icon: ListFilter },
-  { path: "/ai-clarify", label: "AI 访谈澄清", shortLabel: "AI澄清", icon: Sparkles },
-  { path: "/ai-plan", label: "AI 今日规划", shortLabel: "AI规划", icon: CalendarCheck },
-  { path: "/start", label: "启动模式", shortLabel: "启动", icon: Play },
-  { path: "/rescue", label: "救援模式", shortLabel: "救援", icon: LifeBuoy },
-  { path: "/methods", label: "方法库", shortLabel: "方法", icon: BookOpen }
+  { path: "/", label: "今天", shortLabel: "今天", icon: House },
+  { path: "/inbox", label: "记一件事", shortLabel: "记下", icon: Inbox },
+  { path: "/ai-clarify", label: "和 AI 拆任务", shortLabel: "拆任务", icon: Sparkles },
+  { path: "/ai-plan", label: "安排一天", shortLabel: "排一天", icon: CalendarCheck },
+  { path: "/start", label: "开始做", shortLabel: "开始", icon: Play },
+  { path: "/rescue", label: "卡住了", shortLabel: "卡住", icon: LifeBuoy }
 ];
 
-const mobileNavItems = navItems.filter((item) =>
-  ["/", "/inbox", "/clarify", "/start", "/rescue"].includes(item.path)
-);
+const mobileNavItems = navItems;
 
 export function Layout({ children }: PropsWithChildren) {
   const { location, navigate } = useRouter();
@@ -77,8 +71,16 @@ export function Layout({ children }: PropsWithChildren) {
           destination = activeTaskId
             ? tasks.find((task) => task.id === activeTaskId)?.task_tree?.length
               ? `/task?taskId=${activeTaskId}`
-              : `/clarify?taskId=${activeTaskId}`
+              : `/ai-clarify?taskId=${activeTaskId}`
             : "/inbox?route=clarify";
+          break;
+        case "open_ai_clarifier":
+          destination = activeTaskId
+            ? `/ai-clarify?taskId=${activeTaskId}`
+            : "/ai-clarify";
+          break;
+        case "open_ai_planner":
+          destination = "/ai-plan";
           break;
         case "open_start_mode":
         case "start_timer":
@@ -112,10 +114,10 @@ export function Layout({ children }: PropsWithChildren) {
 
     setRouteMessage(
       attempt.status === "unavailable"
-        ? "AI 路由暂时不可用，可以使用下方固定入口，核心流程不受影响。"
+        ? "AI 暂时没判断出来，可以直接从下面的入口继续。"
         : aiConfigured()
-          ? "这句话没有匹配到固定工具，请用页面入口继续。"
-          : "AI 路由未配置。可以直接使用下方固定入口，流程不受影响。"
+          ? "这句话没有匹配到入口，请从下面的功能继续。"
+          : "AI 暂时不可用，可以直接从下面的入口继续。"
     );
   };
 
@@ -184,12 +186,12 @@ export function Layout({ children }: PropsWithChildren) {
             <input
               value={routeText}
               onChange={(event) => setRouteText(event.target.value)}
-              placeholder="一句话找工具，例如：我完全不想开始"
-              aria-label="用一句话找到对应工具"
+              placeholder="说说你现在卡在哪，例如：我知道该做什么但不想开始"
+              aria-label="描述你现在的卡点"
             />
             <button type="submit" className="button button--compact" disabled={routing}>
               <Sparkles size={15} />
-              {routing ? "判断中" : "找工具"}
+              {routing ? "判断中" : "帮我找"}
             </button>
           </form>
 
@@ -199,7 +201,7 @@ export function Layout({ children }: PropsWithChildren) {
             onClick={() => navigate("/inbox")}
           >
             <Plus size={16} />
-            捕获
+            记一件事
           </button>
         </header>
 
