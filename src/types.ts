@@ -31,6 +31,8 @@ export interface ClarificationStep {
   done: boolean;
 }
 
+export type ClarificationState = "draft" | "clarifying" | "ready";
+
 export interface TaskNode {
   id: string;
   parent_id: string | null;
@@ -43,6 +45,7 @@ export interface TaskNode {
   start_cue?: string;
   stop_point?: string;
   dependencies: string[];
+  clarification_state?: ClarificationState;
   status: "todo" | "in_progress" | "done" | "deferred";
   order: number;
 }

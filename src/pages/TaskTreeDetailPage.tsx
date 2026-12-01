@@ -12,12 +12,20 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { EmptyState, PageHeader, Section } from "../components/ui";
 import { taskActionLabel, taskStatusLabel, useApp } from "../context/AppContext";
 import { createId } from "../lib/id";
+import {
+  clarificationStateLabel,
+  inferClarificationState,
+  nextWorkPackage,
+  parentWorkPackage,
+  recommendedWorkPackage,
+  workPackageStats
+} from "../lib/task-tree";
 import { useRouter } from "../router";
 import type { TaskNode } from "../types";
 
 export function TaskTreeDetailPage() {
   const { location, navigate } = useRouter();
-  const { tasks, updateTask } = useApp();
+  const { tasks, updateTask, markToday } = useApp();
   const taskId = location.params.get("taskId");
   const task = tasks.find((item) => item.id === taskId);
   const [tree, setTree] = useState<TaskNode[]>([]);
@@ -29,7 +37,12 @@ export function TaskTreeDetailPage() {
   useEffect(() => {
     if (!task) return;
     setTree(task.task_tree ?? []);
-    setSelectedNodeId(task.selected_node_id ?? task.task_tree?.find((node) => node.level === "action")?.id ?? null);
+    setSelectedNodeId(
+      task.selected_node_id ??
+        recommendedWorkPackage(task.task_tree ?? [])?.id ??
+        task.task_tree?.[0]?.id ??
+        null
+    );
     setDirty(false);
   }, [task?.id]);
 
@@ -43,6 +56,9 @@ export function TaskTreeDetailPage() {
   }, [tree]);
 
   const selectedNode = tree.find((node) => node.id === selectedNodeId) ?? null;
+  const selectedPart = parentWorkPackage(selectedNode, tree);
+  const stats = useMemo(() => workPackageStats(tree), [tree]);
+  const hasAction = tree.some((node) => node.level === "action");
 
   useEffect(() => {
     if (!selectedNodeId) return;
@@ -138,6 +154,34 @@ export function TaskTreeDetailPage() {
     setFeedback("已设为当前动作。");
   };
 
+  const completeSelectedPart = () => {
+    if (!selectedPart) return;
+    const nextTree = tree.map((node) =>
+      node.id === selectedPart.id
+        ? {
+            ...node,
+            status: "done" as const,
+            clarification_state: "ready" as const
+          }
+        : node
+    );
+    const next = nextWorkPackage(nextTree, selectedPart.id);
+    setTree(nextTree);
+    setSelectedNodeId(next?.id ?? selectedPart.id);
+    markDirty();
+    setFeedback(
+      next
+        ? `已完成“${selectedPart.title}”，下一部分是“${next.title}”。记得保存。`
+        : `已完成“${selectedPart.title}”，所有主要部分都已完成。记得保存。`
+    );
+  };
+
+  const addToToday = () => {
+    if (!task) return;
+    const result = markToday(task.id);
+    setFeedback(result.ok ? "已加入今日清单。" : result.message || "加入今日清单失败。");
+  };
+
   const toggleCollapsed = (id: string) => {
     setCollapsed((current) => {
       const next = new Set(current);
@@ -150,6 +194,12 @@ export function TaskTreeDetailPage() {
   const renderNode = (node: TaskNode): ReactNode => {
     const children = childrenByParent.get(node.id) ?? [];
     const isCollapsed = collapsed.has(node.id);
+    const clarificationState =
+      node.level === "work_package"
+        ? node.status === "done"
+          ? "done"
+          : inferClarificationState(node, tree)
+        : undefined;
     return (
       <li key={node.id} className={`task-tree-branch task-tree-branch--${node.level}`}>
         <div className="task-tree-row">
@@ -166,7 +216,16 @@ export function TaskTreeDetailPage() {
             className={`task-tree-node${selectedNodeId === node.id ? " is-selected" : ""}`}
             onClick={() => setSelectedNodeId(node.id)}
           >
-            <span>{node.level === "goal" ? "目标" : node.level === "deliverable" ? "交付物" : node.level === "work_package" ? "工作包" : "动作"}</span>
+            <span>
+              {node.level === "goal" ? "目标" : node.level === "deliverable" ? "交付物" : node.level === "work_package" ? "工作包" : "动作"}
+              {clarificationState ? (
+                <em className={`task-tree-state task-tree-state--${clarificationState}`}>
+                  {clarificationState === "done"
+                    ? "已完成"
+                    : clarificationStateLabel(clarificationState)}
+                </em>
+              ) : null}
+            </span>
             <strong>{node.title}</strong>
           </button>
         </div>
@@ -223,9 +282,9 @@ export function TaskTreeDetailPage() {
   return (
     <>
       <PageHeader
-        eyebrow="已澄清任务"
+        eyebrow="任务树详情"
         title={taskActionLabel(task)}
-        description={`${tree.filter((node) => node.level === "work_package").length} 个工作包 · ${taskStatusLabel(task.status)}`}
+        description={`已完成 ${stats.done}/${stats.total} 个部分 · 可启动 ${stats.ready} 个 · ${taskStatusLabel(task.status)}`}
         actions={
           <>
             <button type="button" className="button button--ghost" onClick={() => navigate("/inbox")}>
@@ -234,9 +293,15 @@ export function TaskTreeDetailPage() {
             <button
               type="button"
               className="button button--secondary"
-              onClick={() => navigate(`/ai-clarify?taskId=${task.id}&fromTree=1`)}
+              onClick={() =>
+                navigate(
+                  `/ai-clarify?taskId=${task.id}&fromTree=1${
+                    selectedPart ? `&nodeId=${selectedPart.id}` : ""
+                  }`
+                )
+              }
             >
-              <Sparkles size={16} /> 继续澄清整个任务
+              <Sparkles size={16} /> 继续澄清选中部分
             </button>
           </>
         }
@@ -316,6 +381,14 @@ export function TaskTreeDetailPage() {
                 <input value={selectedNode.stop_point ?? ""} onChange={(event) => updateNode({ stop_point: event.target.value })} />
               </label>
               <div className="task-detail-actions">
+                <button
+                  type="button"
+                  className="button button--secondary"
+                  onClick={completeSelectedPart}
+                  disabled={!selectedPart || selectedPart.status === "done"}
+                >
+                  <Check size={15} /> 完成本部分
+                </button>
                 <button type="button" className="button button--secondary" onClick={addChild}>
                   <Plus size={15} /> 新增子节点
                 </button>
@@ -327,10 +400,14 @@ export function TaskTreeDetailPage() {
                 type="button"
                 className="button button--secondary"
                 onClick={() =>
-                  navigate(`/ai-clarify?taskId=${task.id}&fromTree=1&nodeId=${selectedNode.id}`)
+                  navigate(
+                    `/ai-clarify?taskId=${task.id}&fromTree=1&nodeId=${
+                      selectedPart?.id ?? selectedNode.id
+                    }`
+                  )
                 }
               >
-                <Sparkles size={15} /> 继续细化选中节点
+                <Sparkles size={15} /> 继续细化选中部分
               </button>
               <button type="button" className="button button--primary" onClick={setCurrentAction} disabled={selectedNode.level !== "action"}>
                 <Play size={15} /> 设为当前动作
@@ -341,6 +418,9 @@ export function TaskTreeDetailPage() {
           )}
           <button type="button" className="button button--primary button--large" onClick={saveTree} disabled={!dirty}>
             <Check size={16} /> 保存任务树
+          </button>
+          <button type="button" className="button button--secondary" onClick={addToToday} disabled={!hasAction}>
+            加入今日清单
           </button>
           <button type="button" className="text-button" onClick={() => navigate(`/start?taskId=${task.id}`)}>
             查看启动模式 <ArrowRight size={14} />
