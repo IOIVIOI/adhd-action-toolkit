@@ -75,7 +75,7 @@ export function AIClarifierPage() {
   );
 
   const [locationText, setLocationText] = useState("家");
-  const [materials, setMaterials] = useState("电脑");
+  const [materials, setMaterials] = useState<string[]>(["电脑"]);
   const [messages, setMessages] = useState<InterviewMessage[]>([]);
   const [question, setQuestion] = useState<ClarifyQuestion | null>(null);
   const [skeleton, setSkeleton] = useState<TaskSkeleton | null>(null);
@@ -323,7 +323,7 @@ export function AIClarifierPage() {
       const result = await buildTaskSkeleton({
         taskText: selectedTask.raw_text,
         location: locationText,
-        materials,
+        materials: materials.join("、"),
         messages: initialMessages,
         turn: 1,
         mode: selectedMode,
@@ -400,7 +400,7 @@ export function AIClarifierPage() {
       const result = await buildTaskSkeleton({
         taskText: selectedTask.raw_text,
         location: locationText,
-        materials,
+        materials: materials.join("、"),
         messages: nextMessages,
         turn: turnCount + 1,
         mode,
@@ -431,7 +431,7 @@ export function AIClarifierPage() {
       const result = await buildTaskSkeleton({
         taskText: selectedTask.raw_text,
         location: locationText,
-        materials,
+        materials: materials.join("、"),
         messages,
         turn: turnCount,
         forceSkeleton: true,
@@ -493,7 +493,7 @@ export function AIClarifierPage() {
       const result = await refineNodeTurn({
         taskText: selectedTask.raw_text,
         location: locationText,
-        materials,
+        materials: materials.join("、"),
         taskTree: nextTree,
         nodeId,
         mode: activeMode,
@@ -904,14 +904,20 @@ export function AIClarifierPage() {
             </div>
           </div>
           <div className="ai-context-group">
-            <span>手边有什么</span>
+            <span>手边有什么（可多选）</span>
             <div className="ai-pill-row">
-              {["电脑", "手机", "纸笔", "电脑和资料"].map((option) => (
+              {["电脑", "手机", "纸笔", "课程资料", "网络", "打印材料", "校园卡", "其他"].map((option) => (
                 <button
                   key={option}
                   type="button"
-                  className={`ai-pill${materials === option ? " is-selected" : ""}`}
-                  onClick={() => setMaterials(option)}
+                  className={`ai-pill${materials.includes(option) ? " is-selected" : ""}`}
+                  onClick={() =>
+                    setMaterials((current) =>
+                      current.includes(option)
+                        ? current.filter((item) => item !== option)
+                        : [...current, option]
+                    )
+                  }
                 >
                   {option}
                 </button>
@@ -1150,42 +1156,79 @@ export function AIClarifierPage() {
                   <div className="tree-revision-preview">
                     <span className="status-label">修改预览</span>
                     <p>{revision.summary}</p>
-                    {revisionDiff.added.length ? (
-                      <div>
-                        <strong>新增</strong>
-                        <span>
-                          {revisionDiff.added.map((node) => node.title).join("；")}
-                        </span>
-                      </div>
-                    ) : null}
-                    {revisionDiff.removed.length ? (
-                      <div>
-                        <strong>删除</strong>
-                        <span>
-                          {revisionDiff.removed.map((node) => node.title).join("；")}
-                        </span>
-                      </div>
-                    ) : null}
-                    {revisionDiff.renamed.length ? (
-                      <div>
-                        <strong>重命名</strong>
-                        <span>
-                          {revisionDiff.renamed
-                            .map(
-                              (item) =>
-                                `${item.before.title} → ${item.after.title}`
-                            )
-                            .join("；")}
-                        </span>
-                      </div>
-                    ) : null}
+                    <div className="revision-diff-list">
+                      {revisionDiff.removed.map((node) => (
+                        <div
+                          key={`removed-${node.id}`}
+                          className="revision-diff-row revision-diff-row--removed"
+                        >
+                          <span>删除</span>
+                          <strong>{node.title}</strong>
+                        </div>
+                      ))}
+                      {revisionDiff.added.map((node) => (
+                        <div
+                          key={`added-${node.id}`}
+                          className="revision-diff-row revision-diff-row--added"
+                        >
+                          <span>新增</span>
+                          <strong>{node.title}</strong>
+                        </div>
+                      ))}
+                      {revisionDiff.renamed.map((item) => (
+                        <div
+                          key={`renamed-${item.after.id}`}
+                          className="revision-diff-row revision-diff-row--renamed"
+                        >
+                          <span>重命名</span>
+                          <strong>
+                            {item.before.title} → {item.after.title}
+                          </strong>
+                        </div>
+                      ))}
+                      {revisionDiff.moved.map((item) => {
+                        const beforeParent = item.before.parent_id
+                          ? tree.find(
+                              (node) => node.id === item.before.parent_id
+                            )?.title
+                          : "根层级";
+                        const afterParent = item.after.parent_id
+                          ? revision.task_tree.find(
+                              (node) => node.id === item.after.parent_id
+                            )?.title
+                          : "根层级";
+                        return (
+                          <div
+                            key={`moved-${item.after.id}`}
+                            className="revision-diff-row revision-diff-row--moved"
+                          >
+                            <span>移动</span>
+                            <strong>{item.after.title}</strong>
+                            <small>
+                              {beforeParent ?? "未知"} → {afterParent ?? "未知"}
+                            </small>
+                          </div>
+                        );
+                      })}
+                      {revisionDiff.reordered.map((item) => (
+                        <div
+                          key={`reordered-${item.after.id}`}
+                          className="revision-diff-row revision-diff-row--reordered"
+                        >
+                          <span>排序</span>
+                          <strong>{item.after.title}</strong>
+                          <small>
+                            第 {item.before.order} 位 → 第 {item.after.order} 位
+                          </small>
+                        </div>
+                      ))}
+                    </div>
                     {!revisionDiff.added.length &&
                     !revisionDiff.removed.length &&
-                    !revisionDiff.renamed.length ? (
-                      <div>
-                        <strong>结构变化</strong>
-                        <span>主要是层级或顺序调整，请结合上方摘要确认。</span>
-                      </div>
+                    !revisionDiff.renamed.length &&
+                    !revisionDiff.moved.length &&
+                    !revisionDiff.reordered.length ? (
+                      <p>没有检测到结构变化，请返回修改要求后重新生成。</p>
                     ) : null}
                     {revision.unknowns.length ? (
                       <div>

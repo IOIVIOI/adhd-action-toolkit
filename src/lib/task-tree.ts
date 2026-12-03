@@ -110,6 +110,8 @@ export interface TaskTreeDiff {
   added: TaskNode[];
   removed: TaskNode[];
   renamed: Array<{ before: TaskNode; after: TaskNode }>;
+  moved: Array<{ before: TaskNode; after: TaskNode }>;
+  reordered: Array<{ before: TaskNode; after: TaskNode }>;
 }
 
 export function diffTaskTree(
@@ -125,6 +127,28 @@ export function diffTaskTree(
       .filter((node) => {
         const before = currentMap.get(node.id);
         return before && before.title !== node.title;
+      })
+      .map((node) => ({
+        before: currentMap.get(node.id) as TaskNode,
+        after: node
+      })),
+    moved: proposed
+      .filter((node) => {
+        const before = currentMap.get(node.id);
+        return before && before.parent_id !== node.parent_id;
+      })
+      .map((node) => ({
+        before: currentMap.get(node.id) as TaskNode,
+        after: node
+      })),
+    reordered: proposed
+      .filter((node) => {
+        const before = currentMap.get(node.id);
+        return (
+          before &&
+          before.parent_id === node.parent_id &&
+          before.order !== node.order
+        );
       })
       .map((node) => ({
         before: currentMap.get(node.id) as TaskNode,

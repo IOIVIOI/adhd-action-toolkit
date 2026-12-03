@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import {
   type FormEvent,
+  useEffect,
   useMemo,
   useRef,
   useState
@@ -51,7 +52,12 @@ interface SpeechRecognitionLike {
   start: () => void;
   stop: () => void;
   onresult:
-    | ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void)
+    | ((event: {
+        resultIndex: number;
+        results: ArrayLike<
+          ArrayLike<{ transcript: string; isFinal?: boolean }>
+        >;
+      }) => void)
     | null;
   onend: (() => void) | null;
 }
@@ -75,8 +81,23 @@ export function InboxPage() {
   const [normalizing, setNormalizing] = useState(false);
   const [captureReview, setCaptureReview] =
     useState<CaptureNormalization | null>(null);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const recordingTimerRef = useRef<number | null>(null);
+  const listeningRef = useRef(false);
+  const autoNormalizeOnEndRef = useRef(false);
+  const textRef = useRef("");
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(
+    () => () => {
+      if (recordingTimerRef.current !== null) {
+        window.clearInterval(recordingTimerRef.current);
+      }
+      recognitionRef.current?.stop();
+    },
+    []
+  );
 
   const inboxTasks = useMemo(
     () => tasks.slice().sort((a, b) => {
@@ -108,6 +129,7 @@ export function InboxPage() {
       return;
     }
     setText("");
+    textRef.current = "";
     setCaptureReview(null);
     setReferral(null);
     setFeedback("已记下来，原始文字保持原样。");
@@ -115,8 +137,8 @@ export function InboxPage() {
     inputRef.current?.focus();
   };
 
-  const normalizeInput = async () => {
-    const value = text.trim();
+  const normalizeInput = async (overrideText?: string) => {
+    const value = (overrideText ?? text).trim();
     if (!value || normalizing) return;
     const safety = detectReferral(value);
     if (safety) {
@@ -166,6 +188,7 @@ export function InboxPage() {
     }
     setCaptureReview(null);
     setText("");
+    textRef.current = "";
     setFeedback(`已添加 ${createdCount} 个任务。`);
     window.setTimeout(() => setFeedback(""), 2600);
   };
@@ -214,7 +237,26 @@ export function InboxPage() {
     setDeletedTask(null);
   };
 
-  const toggleVoice = () => {
+  const endVoiceSession = (normalizeAfterStop: boolean) => {
+    if (!listeningRef.current) return;
+    listeningRef.current = false;
+    if (recordingTimerRef.current !== null) {
+      window.clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = null;
+    }
+    setListening(false);
+    setRecordingSeconds(0);
+    if (normalizeAfterStop) {
+      window.setTimeout(() => void normalizeInput(textRef.current), 250);
+    }
+  };
+
+  const stopVoice = (normalizeAfterStop = true) => {
+    autoNormalizeOnEndRef.current = normalizeAfterStop;
+    recognitionRef.current?.stop();
+  };
+
+  const startVoice = () => {
     const SpeechRecognitionConstructor = (
       window as unknown as {
         SpeechRecognition?: SpeechRecognitionConstructor;
@@ -232,27 +274,54 @@ export function InboxPage() {
       return;
     }
 
-    if (listening) {
-      recognitionRef.current?.stop();
-      setListening(false);
-      return;
-    }
-
     const recognition = new SpeechRecognitionConstructor();
     recognition.lang = "zh-CN";
-    recognition.continuous = false;
+    recognition.continuous = true;
     recognition.interimResults = false;
     recognition.onresult = (event) => {
       const transcript = Array.from(
-        { length: event.results.length },
-        (_, index) => event.results[index][0].transcript
-      ).join("");
-      setText((current) => `${current}${current ? " " : ""}${transcript}`);
+        { length: event.results.length - event.resultIndex },
+        (_, index) => event.results[event.resultIndex + index][0]
+      )
+        .filter((result) => result.isFinal !== false)
+        .map((result) => result.transcript)
+        .join("");
+      if (!transcript) return;
+      setText((current) => {
+        const next = `${current}${current ? " " : ""}${transcript}`;
+        textRef.current = next;
+        return next;
+      });
     };
-    recognition.onend = () => setListening(false);
+    recognition.onend = () => {
+      const shouldNormalize = autoNormalizeOnEndRef.current;
+      autoNormalizeOnEndRef.current = false;
+      endVoiceSession(shouldNormalize);
+    };
     recognitionRef.current = recognition;
     recognition.start();
+    listeningRef.current = true;
     setListening(true);
+    setRecordingSeconds(0);
+    if (recordingTimerRef.current !== null) {
+      window.clearInterval(recordingTimerRef.current);
+    }
+    recordingTimerRef.current = window.setInterval(() => {
+      setRecordingSeconds((current) => {
+        const next = current + 1;
+        if (next >= 60) {
+          autoNormalizeOnEndRef.current = true;
+          recognition.stop();
+          return 60;
+        }
+        return next;
+      });
+    }, 1000);
+  };
+
+  const toggleVoice = () => {
+    if (listening) stopVoice(true);
+    else startVoice();
   };
 
   return (
@@ -270,7 +339,10 @@ export function InboxPage() {
             id="inbox-input"
             ref={inputRef}
             value={text}
-            onChange={(event) => setText(event.target.value)}
+            onChange={(event) => {
+              setText(event.target.value);
+              textRef.current = event.target.value;
+            }}
             placeholder="例如：写季度报告、给妈妈回电话、整理书桌……"
             rows={3}
             autoFocus
@@ -282,12 +354,14 @@ export function InboxPage() {
               onClick={toggleVoice}
             >
               {listening ? <MicOff size={16} /> : <Mic size={16} />}
-              {listening ? "停止语音" : "语音输入"}
+              {listening
+                ? `停止录音 ${String(recordingSeconds).padStart(2, "0")}/60`
+                : "语音输入"}
             </button>
             <button
               type="button"
               className="button button--secondary"
-              onClick={normalizeInput}
+              onClick={() => void normalizeInput()}
               disabled={!text.trim() || normalizing}
             >
               <Sparkles size={16} />

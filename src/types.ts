@@ -59,6 +59,17 @@ export interface TaskAttachment {
   truncated: boolean;
 }
 
+export interface DistractionEvent {
+  id: string;
+  task_id: string;
+  node_id?: string;
+  session_id?: string;
+  trigger: string;
+  behavior: string;
+  next_plan: string;
+  created_at: string;
+}
+
 export interface Task {
   id: string;
   raw_text: string;
@@ -84,6 +95,7 @@ export interface Task {
   task_tree?: TaskNode[];
   selected_node_id?: string;
   attachments?: TaskAttachment[];
+  distraction_events?: DistractionEvent[];
   ai_meta?: {
     generated_at: string;
     model: string;

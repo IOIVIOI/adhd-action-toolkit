@@ -37,6 +37,90 @@ const nodeStatusOptions: StatusPillOption<TaskNode["status"]>[] = [
   { value: "deferred", label: "先放着", tone: "amber" }
 ];
 
+function EditableTextCard({
+  label,
+  value,
+  placeholder,
+  multiline = false,
+  type = "text",
+  onSave
+}: {
+  label: string;
+  value: string;
+  placeholder: string;
+  multiline?: boolean;
+  type?: "text" | "number";
+  onSave: (value: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(value);
+
+  useEffect(() => {
+    if (!editing) setDraft(value);
+  }, [editing, value]);
+
+  return (
+    <div className="read-field">
+      <span>{label}</span>
+      {editing ? (
+        <div className="read-field__editor">
+          {multiline ? (
+            <textarea
+              rows={3}
+              value={draft}
+              autoFocus
+              placeholder={placeholder}
+              onChange={(event) => setDraft(event.target.value)}
+            />
+          ) : (
+            <input
+              type={type}
+              value={draft}
+              autoFocus
+              placeholder={placeholder}
+              onChange={(event) => setDraft(event.target.value)}
+            />
+          )}
+          <div>
+            <button
+              type="button"
+              className="button button--primary button--compact"
+              onClick={() => {
+                onSave(draft);
+                setEditing(false);
+              }}
+            >
+              保存
+            </button>
+            <button
+              type="button"
+              className="button button--ghost button--compact"
+              onClick={() => {
+                setDraft(value);
+                setEditing(false);
+              }}
+            >
+              取消
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          className={`read-field__value${value.trim() ? "" : " is-empty"}`}
+          onClick={() => {
+            setDraft(value);
+            setEditing(true);
+          }}
+        >
+          <strong>{value.trim() || `尚未填写 · ${placeholder}`}</strong>
+          <small>点击可编辑</small>
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function TaskTreeDetailPage() {
   const { location, navigate } = useRouter();
   const { tasks, updateTask, markToday } = useApp();
@@ -457,18 +541,20 @@ export function TaskTreeDetailPage() {
           ) : null}
           {selectedNode ? (
             <>
-              <label className="field">
-                <span>
-                  {selectedNode.level === "goal"
+              <EditableTextCard
+                label={
+                  selectedNode.level === "goal"
                     ? "最终目标"
                     : selectedNode.level === "deliverable"
                       ? "作业成果"
                       : selectedNode.level === "work_package"
                         ? "任务部分"
-                        : "这一步名称"}
-                </span>
-                <input value={selectedNode.title} onChange={(event) => updateNode({ title: event.target.value })} />
-              </label>
+                        : "这一步名称"
+                }
+                value={selectedNode.title}
+                placeholder="点击补充名称"
+                onSave={(value) => updateNode({ title: value })}
+              />
 
               {selectedNode.level === "goal" ? (
                 <div className="node-guidance">
@@ -479,15 +565,13 @@ export function TaskTreeDetailPage() {
 
               {selectedNode.level === "deliverable" ? (
                 <>
-                  <label className="field">
-                    <span>怎样算完成</span>
-                    <textarea
-                      rows={2}
-                      value={selectedNode.criteria ?? ""}
-                      placeholder="例如：提交一份包含文献、访谈和分析的 PPT"
-                      onChange={(event) => updateNode({ criteria: event.target.value })}
-                    />
-                  </label>
+                  <EditableTextCard
+                    label="怎样算完成"
+                    value={selectedNode.criteria ?? ""}
+                    placeholder="例如：提交一份包含文献、访谈和分析的 PPT"
+                    multiline
+                    onSave={(value) => updateNode({ criteria: value })}
+                  />
                   {!selectedChildren.length ? (
                     <div className="node-guidance">
                       <strong>这是最终要交的成果。</strong>
@@ -499,38 +583,32 @@ export function TaskTreeDetailPage() {
 
               {selectedNode.level === "work_package" ? (
                 <>
-                  <label className="field">
-                    <span>这一部分要留下什么</span>
-                    <textarea
-                      rows={2}
-                      value={selectedNode.criteria ?? ""}
-                      placeholder="例如：整理出 10 篇核心文献和评估维度清单"
-                      onChange={(event) => updateNode({ criteria: event.target.value })}
-                    />
-                  </label>
-                  <label className="field">
-                    <span>需要什么</span>
-                    <input
-                      value={selectedNode.materials.join("、")}
-                      placeholder="例如：电脑、课程要求、访谈提纲"
-                      onChange={(event) =>
-                        updateNode({
-                          materials: event.target.value
-                            .split(/[、,，]/)
-                            .map((item) => item.trim())
-                            .filter(Boolean)
-                        })
-                      }
-                    />
-                  </label>
-                  <label className="field">
-                    <span>从哪开始</span>
-                    <input
-                      value={selectedNode.start_cue ?? ""}
-                      placeholder="例如：打开课程平台，找到作业要求"
-                      onChange={(event) => updateNode({ start_cue: event.target.value })}
-                    />
-                  </label>
+                  <EditableTextCard
+                    label="这一部分要留下什么"
+                    value={selectedNode.criteria ?? ""}
+                    placeholder="例如：整理出 10 篇核心文献和评估维度清单"
+                    multiline
+                    onSave={(value) => updateNode({ criteria: value })}
+                  />
+                  <EditableTextCard
+                    label="需要什么"
+                    value={selectedNode.materials.join("、")}
+                    placeholder="例如：电脑、课程要求、访谈提纲"
+                    onSave={(value) =>
+                      updateNode({
+                        materials: value
+                          .split(/[、,，]/)
+                          .map((item) => item.trim())
+                          .filter(Boolean)
+                      })
+                    }
+                  />
+                  <EditableTextCard
+                    label="从哪开始"
+                    value={selectedNode.start_cue ?? ""}
+                    placeholder="例如：打开课程平台，找到作业要求"
+                    onSave={(value) => updateNode({ start_cue: value })}
+                  />
                   {!selectedHasActions ? (
                     <div className="node-guidance">
                       <strong>这一部分还没有拆成可执行动作。</strong>
@@ -542,67 +620,59 @@ export function TaskTreeDetailPage() {
 
               {selectedNode.level === "action" ? (
                 <>
-                  <label className="field">
-                    <span>下一步动作</span>
-                    <textarea
-                      rows={3}
-                      value={selectedNode.action ?? ""}
-                      placeholder="例如：打开电脑，新建文档，写下标题"
-                      onChange={(event) => updateNode({ action: event.target.value })}
-                    />
-                  </label>
-                  <label className="field">
-                    <span>怎样算完成</span>
-                    <textarea
-                      rows={2}
-                      value={selectedNode.criteria ?? ""}
-                      placeholder="例如：文档中出现一个可继续修改的标题"
-                      onChange={(event) => updateNode({ criteria: event.target.value })}
-                    />
-                  </label>
-                  <div className="task-detail-grid">
-                    <label className="field">
-                      <span>大约几分钟</span>
-                      <input
-                        type="number"
-                        min={1}
-                        max={60}
-                        value={selectedNode.minutes ?? 5}
-                        onChange={(event) => updateNode({ minutes: Number(event.target.value) })}
+                  <EditableTextCard
+                    label="下一步动作"
+                    value={selectedNode.action ?? ""}
+                    placeholder="例如：打开电脑，新建文档，写下标题"
+                    multiline
+                    onSave={(value) => updateNode({ action: value })}
+                  />
+                  <EditableTextCard
+                    label="怎样算完成"
+                    value={selectedNode.criteria ?? ""}
+                    placeholder="例如：文档中出现一个可继续修改的标题"
+                    multiline
+                    onSave={(value) => updateNode({ criteria: value })}
+                  />
+                  <EditableTextCard
+                    label="大约几分钟"
+                    value={String(selectedNode.minutes ?? 5)}
+                    placeholder="5"
+                    type="number"
+                    onSave={(value) =>
+                      updateNode({ minutes: Number(value) || 5 })
+                    }
+                  />
+                  <EditableTextCard
+                    label="材料"
+                    value={selectedNode.materials.join("、")}
+                    placeholder="用顿号分隔"
+                    onSave={(value) =>
+                      updateNode({
+                        materials: value
+                          .split(/[、,，]/)
+                          .map((item) => item.trim())
+                          .filter(Boolean)
+                      })
+                    }
+                  />
+                  <details className="execution-more">
+                    <summary>更多执行信息</summary>
+                    <div>
+                      <EditableTextCard
+                        label="从哪开始"
+                        value={selectedNode.start_cue ?? ""}
+                        placeholder="例如：打开文件，光标放到第一行"
+                        onSave={(value) => updateNode({ start_cue: value })}
                       />
-                    </label>
-                  </div>
-                  <label className="field">
-                    <span>材料</span>
-                    <input
-                      value={selectedNode.materials.join("、")}
-                      placeholder="用顿号分隔"
-                      onChange={(event) =>
-                        updateNode({
-                          materials: event.target.value
-                            .split(/[、,，]/)
-                            .map((item) => item.trim())
-                            .filter(Boolean)
-                        })
-                      }
-                    />
-                  </label>
-                  <label className="field">
-                    <span>从哪开始</span>
-                    <input
-                      value={selectedNode.start_cue ?? ""}
-                      placeholder="例如：打开文件，光标放到第一行"
-                      onChange={(event) => updateNode({ start_cue: event.target.value })}
-                    />
-                  </label>
-                  <label className="field">
-                    <span>做到哪里可以停</span>
-                    <input
-                      value={selectedNode.stop_point ?? ""}
-                      placeholder="例如：写完第一段就停"
-                      onChange={(event) => updateNode({ stop_point: event.target.value })}
-                    />
-                  </label>
+                      <EditableTextCard
+                        label="做到哪里可以停"
+                        value={selectedNode.stop_point ?? ""}
+                        placeholder="例如：写完第一段就停"
+                        onSave={(value) => updateNode({ stop_point: value })}
+                      />
+                    </div>
+                  </details>
                   <StatusPills
                     value={selectedNode.status}
                     options={nodeStatusOptions}

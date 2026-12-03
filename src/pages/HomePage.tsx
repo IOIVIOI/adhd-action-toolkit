@@ -2,6 +2,7 @@ import {
   CalendarPlus,
   Check,
   Circle,
+  Clock3,
   Grid2X2,
   Inbox,
   LifeBuoy,
@@ -16,8 +17,12 @@ import { EmptyState, PageHeader, Section } from "../components/ui";
 import { taskActionLabel, useApp } from "../context/AppContext";
 import { useRouter } from "../router";
 import { addDays, formatChineseDate, localDateKey } from "../lib/date";
+import {
+  nextWorkPackage,
+  parentWorkPackage
+} from "../lib/task-tree";
 import { storageKey } from "../lib/storage";
-import type { Quadrant, Task } from "../types";
+import type { Quadrant, Task, TaskNode } from "../types";
 
 const quadrantMeta: Array<{
   id: Quadrant;
@@ -63,6 +68,7 @@ export function HomePage() {
   const { location, navigate } = useRouter();
   const {
     tasks,
+    sessions,
     dailyPlans,
     getDailyPlan,
     clearDailyPlan,
@@ -79,6 +85,15 @@ export function HomePage() {
   const tomorrowAnchor = tomorrowPlan?.anchor_task_id
     ? tasks.find((task) => task.id === tomorrowPlan.anchor_task_id) ?? null
     : null;
+  const todayFocusSessions = sessions.filter((session) =>
+    session.ended_at?.startsWith(todayKey)
+  );
+  const todayFocusMinutes = Math.round(
+    todayFocusSessions.reduce(
+      (total, session) => total + session.timer_seconds,
+      0
+    ) / 60
+  );
   const [feedback, setFeedback] = useState("");
   const [limitMessage, setLimitMessage] = useState("");
   const [removedToday, setRemovedToday] = useState<{
@@ -134,6 +149,21 @@ export function HomePage() {
     todayTasks.find((task) => task.id === activeTodayId) ??
     todayTasks[0] ??
     null;
+  const activeTree = activeTodayTask?.task_tree ?? [];
+  const activeSelectedNode = activeTree.find(
+    (node) => node.id === activeTodayTask?.selected_node_id
+  );
+  const activePart =
+    parentWorkPackage(activeSelectedNode ?? null, activeTree) ??
+    activeSelectedNode ??
+    activeTree.find((node) => node.level === "work_package") ??
+    null;
+  const activePartActions = activePart
+    ? activeTree.filter(
+        (node) =>
+          node.parent_id === activePart.id && node.level === "action"
+      )
+    : [];
   const activeIndex = todayTasks.findIndex(
     (task) => task.id === activeTodayTask?.id
   );
@@ -175,6 +205,60 @@ export function HomePage() {
     completeTask(task.id);
     setFeedback(`又完成一件：${taskActionLabel(task)}`);
     window.setTimeout(() => setFeedback(""), 2800);
+  };
+
+  const toggleHomeAction = (node: TaskNode) => {
+    if (!activeTodayTask || !activePart) return;
+    const nextStatus: TaskNode["status"] =
+      node.status === "done" ? "todo" : "done";
+    let nextTree: TaskNode[] = activeTree.map((item) =>
+      item.id === node.id ? { ...item, status: nextStatus } : item
+    );
+    const partActions = nextTree.filter(
+      (item) =>
+        item.parent_id === activePart.id && item.level === "action"
+    );
+    const allDone =
+      partActions.length > 0 &&
+      partActions.every((item) => item.status === "done");
+    nextTree = nextTree.map((item): TaskNode =>
+      item.id === activePart.id
+        ? {
+            ...item,
+            status: allDone
+              ? "done"
+              : nextStatus === "done"
+                ? "in_progress"
+                : "todo",
+            clarification_state: "ready"
+          }
+        : item
+    );
+    const remainingAction = nextTree.find(
+      (item) =>
+        item.parent_id === activePart.id &&
+        item.level === "action" &&
+        item.status !== "done"
+    );
+    const nextPart = nextWorkPackage(nextTree, activePart.id);
+    const nextSelectedId =
+      remainingAction?.id ?? nextPart?.id ?? node.id;
+    updateTask(activeTodayTask.id, {
+      task_tree: nextTree,
+      selected_node_id: nextSelectedId,
+      clarified_action:
+        remainingAction?.action ||
+        remainingAction?.title ||
+        activeTodayTask.clarified_action,
+      status: "clarified"
+    });
+    setFeedback(
+      nextStatus === "done" && !remainingAction && nextPart
+        ? `这一部分完成。下一步：${nextPart.title}`
+        : nextStatus === "done"
+          ? "完成一步。"
+          : "已恢复为未完成。"
+    );
   };
 
   const addToToday = (task: Task) => {
@@ -233,6 +317,14 @@ export function HomePage() {
             <strong>我卡住了</strong>
             <span>先看看怎么重新接上</span>
           </button>
+        </div>
+      </section>
+
+      <section className="focus-summary" aria-label="今天的专注统计">
+        <Clock3 size={18} />
+        <div>
+          <strong>今天专注 {todayFocusMinutes} 分钟</strong>
+          <span>完成 {todayFocusSessions.length} 段专注</span>
         </div>
       </section>
 
@@ -461,6 +553,40 @@ export function HomePage() {
                     卡住了
                   </button>
                 </div>
+                {activePart && activePartActions.length ? (
+                  <details className="home-task-breakdown">
+                    <summary>查看当前部分步骤</summary>
+                    <div>
+                      <strong>{activePart.title}</strong>
+                      <ul>
+                        {activePartActions.map((action) => (
+                          <li
+                            key={action.id}
+                            className={action.status === "done" ? "is-done" : ""}
+                          >
+                            <button
+                              type="button"
+                              className="home-action-check"
+                              onClick={() => toggleHomeAction(action)}
+                              aria-label={
+                                action.status === "done"
+                                  ? `恢复未完成：${action.title}`
+                                  : `完成这一步：${action.title}`
+                              }
+                            >
+                              {action.status === "done" ? (
+                                <Check size={15} />
+                              ) : (
+                                <Circle size={15} />
+                              )}
+                            </button>
+                            <span>{action.title}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </details>
+                ) : null}
               </>
             ) : (
               <>

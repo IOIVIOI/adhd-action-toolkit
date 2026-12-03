@@ -8,7 +8,7 @@ import {
   Pause,
   Play,
   RotateCcw,
-  ShieldCheck,
+  Sparkles,
   TimerReset,
   Waves
 } from "lucide-react";
@@ -17,9 +17,11 @@ import { EmptyState, PageHeader, Section } from "../components/ui";
 import { taskActionLabel, useApp } from "../context/AppContext";
 import { useRouter } from "../router";
 import { storageKey } from "../lib/storage";
+import { createId } from "../lib/id";
+import { suggestDistractionPlan } from "../lib/interview";
 import type { SessionOutcome } from "../types";
 
-type StartMethod = "timer" | "lower" | "script";
+type StartMethod = "timer" | "lower" | "free";
 
 interface TimerSnapshot {
   taskId: string;
@@ -27,6 +29,7 @@ interface TimerSnapshot {
   startedAt: number;
   durationSeconds: number;
   methodId: string;
+  freeMode?: boolean;
 }
 
 const TIMER_STORAGE_KEY = storageKey("start_timer");
@@ -35,6 +38,7 @@ export function StartModePage() {
   const { location, navigate } = useRouter();
   const {
     tasks,
+    sessions,
     updateTask,
     startSession,
     finishSession
@@ -48,23 +52,30 @@ export function StartModePage() {
 
   const [method, setMethod] = useState<StartMethod>(() => {
     const requested = location.params.get("method");
-    return requested === "lower" || requested === "script"
+    return requested === "lower" || requested === "free"
       ? requested
       : "timer";
   });
   const autostart = location.params.get("autostart") === "1";
   const [timer, setTimer] = useState<TimerSnapshot | null>(readTimerSnapshot);
   const [remaining, setRemaining] = useState(() =>
-    timer ? secondsLeft(timer) : 600
+    timer
+      ? timer.freeMode
+        ? timerElapsedSeconds(timer)
+        : secondsLeft(timer)
+      : 600
   );
-  const [finished, setFinished] = useState(() => Boolean(timer && secondsLeft(timer) <= 0));
-  const [ifTrigger, setIfTrigger] = useState("我想拿起手机");
-  const [thenAction, setThenAction] = useState("把手机翻面，回到当前这一段");
+  const [finished, setFinished] = useState(() =>
+    Boolean(timer && !timer.freeMode && secondsLeft(timer) <= 0)
+  );
   const [discomfort, setDiscomfort] = useState(35);
   const [lowStep, setLowStep] = useState("");
-  const [oldScript, setOldScript] = useState("");
-  const [newScript, setNewScript] = useState("");
   const [notice, setNotice] = useState("");
+  const [distractionOpen, setDistractionOpen] = useState(false);
+  const [distractionTrigger, setDistractionTrigger] = useState("");
+  const [distractionBehavior, setDistractionBehavior] = useState("");
+  const [distractionPlan, setDistractionPlan] = useState("");
+  const [distractionLoading, setDistractionLoading] = useState(false);
 
   // URL 明确指向另一个任务时，忽略本机残留的计时（避免回到上一次结束的画面）
   const effectiveTimer =
@@ -77,6 +88,17 @@ export function StartModePage() {
     ? activeTimerTask ?? selectedTask
     : selectedTask;
   const displayTask = activeTask || selectedTask;
+  const taskFocusMinutes = displayTask
+    ? Math.round(
+        sessions
+          .filter(
+            (session) =>
+              session.task_id === displayTask.id &&
+              session.timer_seconds > 0
+          )
+          .reduce((total, session) => total + session.timer_seconds, 0) / 60
+      )
+    : 0;
 
   const candidates = useMemo(
     () =>
@@ -92,9 +114,11 @@ export function StartModePage() {
   useEffect(() => {
     if (!timer) return;
     const updateRemaining = () => {
-      const next = secondsLeft(timer);
+      const next = timer.freeMode
+        ? timerElapsedSeconds(timer)
+        : secondsLeft(timer);
       setRemaining(next);
-      if (next <= 0) setFinished(true);
+      if (!timer.freeMode && next <= 0) setFinished(true);
     };
     updateRemaining();
     const interval = window.setInterval(updateRemaining, 1000);
@@ -167,11 +191,12 @@ export function StartModePage() {
       sessionId,
       startedAt: Date.now(),
       durationSeconds,
-      methodId
+      methodId,
+      freeMode: durationSeconds === 0
     };
     persistTimer(snapshot);
     setTimer(snapshot);
-    setRemaining(durationSeconds);
+    setRemaining(durationSeconds === 0 ? 0 : durationSeconds);
     setFinished(false);
     setNotice("");
     updateTask(displayTask.id, {
@@ -184,7 +209,10 @@ export function StartModePage() {
 
   const chooseEnding = (outcome: SessionOutcome) => {
     if (!timer) return;
-    finishSession(timer.sessionId, outcome, timer.durationSeconds);
+    const sessionSeconds = timer.freeMode
+      ? timerElapsedSeconds(timer)
+      : timer.durationSeconds;
+    finishSession(timer.sessionId, outcome, sessionSeconds);
     if (outcome === "continued") {
       const nextSessionId = startSession(displayTask.id, "start", "D01");
       const next: TimerSnapshot = {
@@ -230,24 +258,62 @@ export function StartModePage() {
     updateTask(displayTask.id, { steps });
   };
 
-  const useScript = () => {
-    const sessionId = startSession(displayTask.id, "start", "D06");
-    finishSession(sessionId, "continued", 0);
-    persistTimer(null);
-    setTimer(null);
+  const saveDistraction = () => {
+    if (!distractionTrigger.trim() && !distractionBehavior.trim()) return;
     updateTask(displayTask.id, {
-      status: "in_progress",
-      resume_action: newScript.trim() || displayTask.clarified_action,
-      linked_method_ids: Array.from(
-        new Set([...displayTask.linked_method_ids, "D06"])
-      )
+      distraction_events: [
+        ...(displayTask.distraction_events ?? []),
+        {
+          id: createId("distraction"),
+          task_id: displayTask.id,
+          node_id: displayTask.selected_node_id,
+          session_id: effectiveTimer?.sessionId,
+          trigger: distractionTrigger.trim(),
+          behavior: distractionBehavior.trim(),
+          next_plan: distractionPlan.trim(),
+          created_at: new Date().toISOString()
+        }
+      ]
     });
-    navigate("/?returned=1");
+    setDistractionTrigger("");
+    setDistractionBehavior("");
+    setDistractionPlan("");
+    setDistractionOpen(false);
+    setNotice("已记录这次分心，下次开始时会提醒你。");
+  };
+
+  const generateDistractionPlan = async () => {
+    if (!distractionTrigger.trim() && !distractionBehavior.trim()) return;
+    setDistractionLoading(true);
+    try {
+      const plan = await suggestDistractionPlan({
+        taskTitle: taskActionLabel(displayTask),
+        trigger: distractionTrigger.trim() || "不清楚触发点",
+        behavior: distractionBehavior.trim() || "分心"
+      });
+      setDistractionPlan(plan);
+    } catch {
+      setNotice("AI 暂时没有生成方案，可以先自己写一句。");
+    } finally {
+      setDistractionLoading(false);
+    }
   };
 
   const timerActive = Boolean(effectiveTimer);
+  const latestDistraction =
+    displayTask.distraction_events?.slice(-1)[0] ?? null;
   const progress = effectiveTimer
-    ? Math.max(0, Math.min(100, ((effectiveTimer.durationSeconds - remaining) / effectiveTimer.durationSeconds) * 100))
+    ? effectiveTimer.freeMode
+      ? 0
+      : Math.max(
+          0,
+          Math.min(
+            100,
+            ((effectiveTimer.durationSeconds - remaining) /
+              effectiveTimer.durationSeconds) *
+              100
+          )
+        )
     : 0;
 
   return (
@@ -256,9 +322,11 @@ export function StartModePage() {
         eyebrow="开始做"
         title={
           timerActive
-            ? effectiveTimer?.methodId === "D02"
-              ? "只处理这 2 分钟"
-              : "只处理这 10 分钟"
+            ? effectiveTimer?.freeMode
+              ? "自由计时进行中"
+              : effectiveTimer?.methodId === "D02"
+                ? "只处理这 2 分钟"
+                : "只处理这 10 分钟"
             : "先同意开始一小段"
         }
         description={
@@ -289,6 +357,9 @@ export function StartModePage() {
         <section className="start-task">
           <span className="status-label">当前任务</span>
           <h2>{taskActionLabel(displayTask)}</h2>
+          <p className="task-focus-total">
+            这个任务累计专注 {taskFocusMinutes} 分钟
+          </p>
           {displayTask.clarified_action ? (
             <p>下一步：{displayTask.clarified_action}</p>
           ) : (
@@ -338,6 +409,18 @@ export function StartModePage() {
               步骤已走完，可以结束这一段或继续打磨。
             </p>
           ) : null}
+          {latestDistraction && !timerActive ? (
+            <div className="distraction-recall">
+              <span>上次分心点</span>
+              <p>{latestDistraction.trigger || "未记录触发点"}</p>
+              {latestDistraction.next_plan ? (
+                <>
+                  <span>这次可以试试</span>
+                  <p>{latestDistraction.next_plan}</p>
+                </>
+              ) : null}
+            </div>
+          ) : null}
         </section>
 
         <div className="start-main">
@@ -368,34 +451,18 @@ export function StartModePage() {
                   </button>
                   <button
                     type="button"
-                    className={method === "script" ? "is-selected" : ""}
-                    onClick={() => setMethod("script")}
+                    className={method === "free" ? "is-selected" : ""}
+                    onClick={() => setMethod("free")}
                   >
-                    <ShieldCheck size={18} />
-                    <strong>改写旧脚本</strong>
-                    <span>改掉固定逃避序列</span>
+                    <Clock3 size={18} />
+                    <strong>自由计时</strong>
+                    <span>不限时长，自己决定什么时候停</span>
                   </button>
                 </div>
               </Section>
 
               {method === "timer" ? (
-                <Section title="如果中途分心" description="提前想好分心时怎么办。">
-                  <div className="dual-input">
-                    <label className="field">
-                      <span>如果……</span>
-                      <input
-                        value={ifTrigger}
-                        onChange={(event) => setIfTrigger(event.target.value)}
-                      />
-                    </label>
-                    <label className="field">
-                      <span>我就……</span>
-                      <input
-                        value={thenAction}
-                        onChange={(event) => setThenAction(event.target.value)}
-                      />
-                    </label>
-                  </div>
+                <Section title="开始前的状态" description="不用先预演所有分心情况，真实发生后再记录。">
                   <label className="range-field">
                     <span>
                       现在的不适感
@@ -446,39 +513,18 @@ export function StartModePage() {
                 </Section>
               ) : null}
 
-              {method === "script" ? (
+              {method === "free" ? (
                 <Section
-                  title="改写旧脚本"
-                  description="把逃避序列写出来，再为关键一步换一个动作。"
+                  title="自由计时"
+                  description="计时会一直向上累计，由你决定什么时候结束。"
                 >
-                  <div className="script-grid">
-                    <label className="field">
-                      <span>旧脚本</span>
-                      <textarea
-                        value={oldScript}
-                        onChange={(event) => setOldScript(event.target.value)}
-                        placeholder="例如：坐下 → 看一眼消息 → 刷半小时"
-                        rows={4}
-                      />
-                    </label>
-                    <label className="field">
-                      <span>新脚本</span>
-                      <textarea
-                        value={newScript}
-                        onChange={(event) => setNewScript(event.target.value)}
-                        placeholder="例如：坐下 → 手机翻面 → 打开文件做一行"
-                        rows={4}
-                      />
-                    </label>
-                  </div>
                   <button
                     type="button"
                     className="button button--primary button--large"
-                    onClick={useScript}
-                    disabled={!newScript.trim()}
+                    onClick={() => beginTimedRun(0, "FREE")}
                   >
-                    <Check size={18} />
-                    按新脚本做第一步
+                    <Play size={18} />
+                    开始自由计时
                   </button>
                 </Section>
               ) : null}
@@ -498,7 +544,9 @@ export function StartModePage() {
                     ? "两种情况都不是失败。选择继续会重新开始 10 分钟；选择停会记录本次结果并回到首页。"
                     : effectiveTimer?.methodId === "D02"
                       ? "只做 2 分钟，做完就停。"
-                      : `如果：${ifTrigger || "出现分心"}，就：${thenAction || "回到当前一步"}。`}
+                      : effectiveTimer?.freeMode
+                        ? "自由计时中，由你决定什么时候结束。"
+                        : "保持当前动作，计时结束后再决定继续或停。"}
                 </p>
               </div>
               {finished ? (
@@ -519,9 +567,34 @@ export function StartModePage() {
                     <Pause size={18} />
                     停，记录这次
                   </button>
+                  <button
+                    type="button"
+                    className="button button--ghost"
+                    onClick={() => setDistractionOpen(true)}
+                  >
+                    记录这次分心
+                  </button>
                 </div>
               ) : (
                 <div className="timer-actions timer-actions--single">
+                  {effectiveTimer?.freeMode ? (
+                    <button
+                      type="button"
+                      className="button button--primary button--large"
+                      onClick={() => chooseEnding("stopped")}
+                    >
+                      <Pause size={18} />
+                      结束自由计时
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="button button--secondary"
+                    onClick={() => setDistractionOpen(true)}
+                  >
+                    <Sparkles size={17} />
+                    我分心了
+                  </button>
                   <button
                     type="button"
                     className="button button--secondary"
@@ -530,13 +603,92 @@ export function StartModePage() {
                     <Waves size={17} />
                     现在卡住了
                   </button>
-                  <span>计时会保存在本机，刷新后从剩余时间继续。</span>
+                  <span>计时会保存在本机；分心事件会保存到当前任务。</span>
                 </div>
               )}
             </section>
           )}
         </div>
       </div>
+
+      {distractionOpen ? (
+        <section className="distraction-sheet">
+          <div className="distraction-sheet__head">
+            <div>
+              <span className="status-label">记录一次分心</span>
+              <h2>刚才发生了什么？</h2>
+            </div>
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => setDistractionOpen(false)}
+            >
+              暂时不记录
+            </button>
+          </div>
+          <div className="distraction-trigger-grid">
+            {[
+              "手机通知",
+              "想查资料",
+              "突然想起别的事",
+              "情绪或身体不舒服",
+              "环境干扰",
+              "其他"
+            ].map((trigger) => (
+              <button
+                key={trigger}
+                type="button"
+                className={distractionTrigger === trigger ? "is-selected" : ""}
+                onClick={() => setDistractionTrigger(trigger)}
+              >
+                {trigger}
+              </button>
+            ))}
+          </div>
+          <label className="field">
+            <span>当时做了什么</span>
+            <textarea
+              rows={2}
+              value={distractionBehavior}
+              onChange={(event) => setDistractionBehavior(event.target.value)}
+              placeholder="例如：打开浏览器查资料，结果刷了十分钟视频"
+            />
+          </label>
+          <label className="field">
+            <span>下次可以怎样提前应对</span>
+            <textarea
+              rows={2}
+              value={distractionPlan}
+              onChange={(event) => setDistractionPlan(event.target.value)}
+              placeholder="例如：如果想到要查资料，就先写到纸上，计时结束后再查"
+            />
+          </label>
+          <div className="distraction-sheet__actions">
+            <button
+              type="button"
+              className="button button--secondary"
+              onClick={generateDistractionPlan}
+              disabled={
+                distractionLoading ||
+                (!distractionTrigger.trim() && !distractionBehavior.trim())
+              }
+            >
+              <Sparkles size={16} />
+              {distractionLoading ? "正在想方案…" : "AI 帮我想一个"}
+            </button>
+            <button
+              type="button"
+              className="button button--primary"
+              onClick={saveDistraction}
+              disabled={
+                !distractionTrigger.trim() && !distractionBehavior.trim()
+              }
+            >
+              保存分心记录
+            </button>
+          </div>
+        </section>
+      ) : null}
 
       <div className="back-row">
         <button
@@ -557,6 +709,13 @@ function secondsLeft(snapshot: TimerSnapshot) {
   return Math.max(0, snapshot.durationSeconds - elapsed);
 }
 
+function timerElapsedSeconds(snapshot: TimerSnapshot) {
+  return Math.max(
+    0,
+    Math.floor((Date.now() - snapshot.startedAt) / 1000)
+  );
+}
+
 function readTimerSnapshot(): TimerSnapshot | null {
   try {
     const raw = window.localStorage.getItem(TIMER_STORAGE_KEY);
@@ -575,6 +734,7 @@ function readTimerSnapshot(): TimerSnapshot | null {
       sessionId: parsed.sessionId,
       startedAt: parsed.startedAt,
       durationSeconds: parsed.durationSeconds,
+      freeMode: Boolean(parsed.freeMode),
       methodId:
         typeof parsed.methodId === "string"
           ? parsed.methodId

@@ -312,6 +312,29 @@ export async function reviseTaskTree(input: {
   return result;
 }
 
+export async function suggestDistractionPlan(input: {
+  taskTitle: string;
+  trigger: string;
+  behavior: string;
+}): Promise<string> {
+  const result = await callJson<{ plan: string }>(
+    [
+      "你是 ADHD 自助网站中的分心复盘助手。",
+      "根据用户真实发生的分心事件，提出一个下次可提前执行的 if-then 应对方案。",
+      "方案必须具体、短小、与触发点直接相关，不责备用户。",
+      "只返回 JSON，不返回 Markdown。"
+    ].join("\n"),
+    [
+      `当前任务：${input.taskTitle}`,
+      `分心触发：${input.trigger}`,
+      `当时行为：${input.behavior}`,
+      '返回结构：{"plan":"如果……，就先……"}'
+    ].join("\n")
+  );
+  if (!result.plan?.trim()) throw new Error("AI 没有生成应对方案");
+  return result.plan.trim();
+}
+
 export async function clarifyInterviewTurn(input: {
   taskText: string;
   location: string;
