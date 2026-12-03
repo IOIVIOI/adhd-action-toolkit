@@ -40,7 +40,7 @@ import {
   recommendedWorkPackage,
   workPackageStats
 } from "../lib/task-tree";
-import type { TaskNode } from "../types";
+import type { TaskContractItem, TaskNode } from "../types";
 
 type SpeechRecognitionLike = {
   lang: string;
@@ -64,10 +64,20 @@ interface RefineState {
   allowExtended: boolean;
 }
 
+function contractStateLabel(state: TaskContractItem["state"]) {
+  if (state === "confirmed") return "你已确认";
+  if (state === "inferred") return "AI 推断";
+  return "还不知道";
+}
+
 export function AIClarifierPage({
-  embedded = false
+  embedded = false,
+  onAssistantStateChange
 }: {
   embedded?: boolean;
+  onAssistantStateChange?: (
+    state: "idle" | "listening" | "thinking" | "ready" | "success" | "error"
+  ) => void;
 } = {}) {
   const { location, navigate } = useRouter();
   const { tasks, updateTask } = useApp();
@@ -83,6 +93,8 @@ export function AIClarifierPage({
   const [messages, setMessages] = useState<InterviewMessage[]>([]);
   const [question, setQuestion] = useState<ClarifyQuestion | null>(null);
   const [skeleton, setSkeleton] = useState<TaskSkeleton | null>(null);
+  const [contractItems, setContractItems] = useState<TaskContractItem[]>([]);
+  const [skeletonConfirmed, setSkeletonConfirmed] = useState(false);
   const [tree, setTree] = useState<TaskNode[]>([]);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [answer, setAnswer] = useState("");
@@ -101,8 +113,13 @@ export function AIClarifierPage({
   const [revision, setRevision] = useState<TreeRevision | null>(null);
   const [revisionLoading, setRevisionLoading] = useState(false);
   const [revisionError, setRevisionError] = useState("");
+  const [revisionOpen, setRevisionOpen] = useState(false);
+  const [assistantMoment, setAssistantMoment] = useState<
+    "success" | null
+  >(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const revisionRef = useRef<HTMLDetailsElement | null>(null);
   const loadedExistingTreeRef = useRef(false);
   const fromTree = location.params.get("fromTree") === "1";
   const requestedNodeId = location.params.get("nodeId");
@@ -142,6 +159,11 @@ export function AIClarifierPage({
     setMode("deep");
     setTree(tree);
     setSelectedNodeId(currentId);
+    setContractItems(selectedTask.ai_meta?.contract_items ?? []);
+    setSkeletonConfirmed(
+      Boolean(selectedTask.ai_meta?.skeleton_confirmed) ||
+        tree.some((node) => node.level === "action")
+    );
     setSkeleton({
       status: "skeleton",
       summary: "已加载当前任务步骤，可以继续查看或拆分。",
@@ -149,7 +171,9 @@ export function AIClarifierPage({
       recommended_work_package_id:
         recommendedWorkPackage(tree, currentId)?.id ?? currentId,
       assumptions: selectedTask.ai_meta?.assumptions ?? [],
-      unknowns: selectedTask.ai_meta?.unknowns ?? []
+      unknowns: selectedTask.ai_meta?.unknowns ?? [],
+      contract_items: selectedTask.ai_meta?.contract_items ?? [],
+      support_message: selectedTask.ai_meta?.support_message
     });
   }, [fromTree, requestedNodeId, selectedTask]);
 
@@ -201,6 +225,35 @@ export function AIClarifierPage({
         : refine?.error === "AI_UNAVAILABLE"
           ? "AI 暂时不可用。可以重试或手动编辑。"
           : refine?.error ?? "";
+
+  useEffect(() => {
+    const nextState = error || refine?.error
+      ? "error"
+      : listening
+        ? "listening"
+        : loading || refine?.loading || revisionLoading
+          ? "thinking"
+          : assistantMoment === "success"
+            ? "success"
+            : refine?.proposal || skeleton || question || refine?.question
+              ? "ready"
+              : "idle";
+    onAssistantStateChange?.(nextState);
+  }, [
+    assistantMoment,
+    error,
+    listening,
+    loading,
+    onAssistantStateChange,
+    question,
+    refine?.error,
+    refine?.loading,
+    refine?.proposal,
+    refine?.question,
+    revisionLoading,
+    skeleton
+  ]);
+
   const childrenByParent = useMemo(() => {
     const map = new Map<string | null, TaskNode[]>();
     tree.forEach((node) => {
@@ -234,11 +287,21 @@ export function AIClarifierPage({
     nextTree: TaskNode[],
     nextSelectedId: string | null,
     assumptions = skeleton?.assumptions ?? selectedTask?.ai_meta?.assumptions ?? [],
-    unknowns = skeleton?.unknowns ?? selectedTask?.ai_meta?.unknowns ?? []
+    unknowns = skeleton?.unknowns ?? selectedTask?.ai_meta?.unknowns ?? [],
+    meta: {
+      contractItems?: TaskContractItem[];
+      skeletonConfirmed?: boolean;
+      supportMessage?: string;
+    } = {}
   ) => {
     if (!selectedTask) return;
     const firstAction = nextTree.find((node) => node.level === "action");
     const goal = nextTree.find((node) => node.level === "goal");
+    const nextContractItems =
+      meta.contractItems ??
+      (contractItems.length
+        ? contractItems
+        : skeleton?.contract_items ?? selectedTask.ai_meta?.contract_items ?? []);
     updateTask(selectedTask.id, {
       task_tree: nextTree,
       selected_node_id: nextSelectedId ?? undefined,
@@ -268,15 +331,20 @@ export function AIClarifierPage({
         model: "deepseek-chat",
         transcript_turns: turnCount,
         assumptions,
-        unknowns
+        unknowns,
+        contract_items: nextContractItems,
+        skeleton_confirmed:
+          meta.skeletonConfirmed ??
+          skeletonConfirmed,
+        support_message:
+          meta.supportMessage ??
+          skeleton?.support_message ??
+          selectedTask.ai_meta?.support_message
       }
     });
   };
 
-  const handleSkeletonResult = (
-    result: TaskSkeleton,
-    selectedMode: "quick" | "deep"
-  ) => {
+  const handleSkeletonResult = (result: TaskSkeleton) => {
     const recommendedId =
       result.recommended_work_package_id ||
       recommendedWorkPackage(result.task_tree)?.id ||
@@ -284,9 +352,13 @@ export function AIClarifierPage({
       null;
     setSkeleton(result);
     setTree(result.task_tree);
+    setContractItems(result.contract_items);
+    setSkeletonConfirmed(false);
     setQuestion(null);
     setSelectedNodeId(recommendedId);
-    setSaveNotice("结构草稿已自动保存");
+    setSaveNotice("结构草稿已自动保存，请先检查关键信息");
+    setAssistantMoment("success");
+    window.setTimeout(() => setAssistantMoment(null), 1000);
     setMessages((current) => [
       ...current,
       { role: "assistant", content: `任务骨架：${result.summary}` }
@@ -295,20 +367,21 @@ export function AIClarifierPage({
       result.task_tree,
       recommendedId,
       result.assumptions,
-      result.unknowns
+      result.unknowns,
+      {
+        contractItems: result.contract_items,
+        skeletonConfirmed: false,
+        supportMessage: result.support_message
+      }
     );
-    if (selectedMode === "quick" && recommendedId) {
-      void runRefineTurn(recommendedId, [], 1, {
-        treeOverride: result.task_tree,
-        modeOverride: selectedMode
-      });
-    }
   };
 
   const startInterview = async (selectedMode: "quick" | "deep") => {
     if (!selectedTask || loading) return;
     setMode(selectedMode);
     setSkeleton(null);
+    setContractItems([]);
+    setSkeletonConfirmed(false);
     setRefine(null);
     setTree([]);
     setSelectedNodeId(null);
@@ -318,6 +391,7 @@ export function AIClarifierPage({
     setRevision(null);
     setRevisionPrompt("");
     setRevisionError("");
+    setRevisionOpen(false);
     const initialMessages: InterviewMessage[] = [
       { role: "user", content: selectedTask.raw_text }
     ];
@@ -334,7 +408,7 @@ export function AIClarifierPage({
         attachments
       });
       if (result.status === "skeleton") {
-        handleSkeletonResult(result, selectedMode);
+        handleSkeletonResult(result);
       } else {
         setQuestion(result);
         setMessages((current) => [
@@ -379,6 +453,8 @@ export function AIClarifierPage({
     setMessages([]);
     setQuestion(null);
     setSkeleton(null);
+    setContractItems([]);
+    setSkeletonConfirmed(false);
     setTree([]);
     setSelectedNodeId(null);
     setError("");
@@ -387,6 +463,7 @@ export function AIClarifierPage({
     setRevision(null);
     setRevisionPrompt("");
     setRevisionError("");
+    setRevisionOpen(false);
     setCollapsedNodeIds(new Set());
   };
 
@@ -411,7 +488,7 @@ export function AIClarifierPage({
         attachments
       });
       if (result.status === "skeleton") {
-        handleSkeletonResult(result, mode);
+        handleSkeletonResult(result);
       } else {
         setQuestion(result);
         setMessages((current) => [
@@ -443,7 +520,7 @@ export function AIClarifierPage({
         attachments
       });
       if (result.status === "skeleton") {
-        handleSkeletonResult(result, mode);
+        handleSkeletonResult(result);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "AI 暂时不可用");
@@ -481,7 +558,9 @@ export function AIClarifierPage({
       setSkeleton((current) =>
         current ? { ...current, task_tree: nextTree } : current
       );
-      persistTreeState(nextTree, nodeId);
+      persistTreeState(nextTree, nodeId, undefined, undefined, {
+        skeletonConfirmed: true
+      });
     }
     setRefine({
       nodeId,
@@ -643,8 +722,16 @@ export function AIClarifierPage({
     setSelectedNodeId(firstAction.id);
     setNewNodeIds(new Set(merged.map((node) => node.id)));
     setRefine(null);
-    setSaveNotice("当前部分可以开始了，任务步骤已自动保存");
-    persistTreeState(nextTree, firstAction.id);
+    setSkeletonConfirmed(true);
+    setSaveNotice("当前部分已经变成可开始的动作，并已自动保存");
+    setAssistantMoment("success");
+    window.setTimeout(() => setAssistantMoment(null), 1000);
+    persistTreeState(nextTree, firstAction.id, undefined, undefined, {
+      skeletonConfirmed: true,
+      supportMessage:
+        refine.proposal.support_message ||
+        "这一部分已经从模糊变成可开始了。你不需要现在把整件事拆完。"
+    });
     window.setTimeout(() => setNewNodeIds(new Set()), 2400);
   };
 
@@ -708,6 +795,42 @@ export function AIClarifierPage({
     navigate(`/start?taskId=${selectedTask.id}&saved=1`);
   };
 
+  const confirmSkeleton = () => {
+    if (!selectedTask || !skeleton || !tree.length) return;
+    const target =
+      selectedPart?.id ||
+      selectedNodeId ||
+      recommendedWorkPackage(tree, selectedNodeId)?.id ||
+      null;
+    setSkeletonConfirmed(true);
+    setSaveNotice("结构已确认。接下来只拆你选中的那一部分");
+    persistTreeState(tree, target, undefined, undefined, {
+      skeletonConfirmed: true,
+      supportMessage: skeleton.support_message
+    });
+    if (mode === "quick" && target) {
+      setSelectedNodeId(target);
+      void runRefineTurn(target, [], 1, {
+        treeOverride: tree,
+        modeOverride: mode
+      });
+    }
+  };
+
+  const correctContractItem = (item: TaskContractItem) => {
+    setRevisionOpen(true);
+    setRevisionPrompt(
+      `修正“${item.label}”：当前记录为“${item.value}”，实际应为：`
+    );
+    window.setTimeout(() => {
+      revisionRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "center"
+      });
+      revisionRef.current?.querySelector("textarea")?.focus();
+    }, 50);
+  };
+
   const requestTreeRevision = async () => {
     if (!selectedTask || !revisionPrompt.trim() || revisionLoading) return;
     setRevisionLoading(true);
@@ -751,8 +874,15 @@ export function AIClarifierPage({
     );
     setRevision(null);
     setRevisionPrompt("");
-    setSaveNotice("结构修改已应用并自动保存");
-    persistTreeState(nextTree, recommendedId);
+    setRevisionOpen(false);
+    setSkeletonConfirmed(false);
+    setSaveNotice("结构修改已应用。请再次检查关键信息后继续");
+    persistTreeState(nextTree, recommendedId, undefined, undefined, {
+      skeletonConfirmed: false,
+      supportMessage:
+        revision.support_message ||
+        "结构已经按你的要求调整，先确认关键信息没有被改偏，再继续拆。"
+    });
   };
 
   const cancelTreeRevision = () => {
@@ -940,7 +1070,9 @@ export function AIClarifierPage({
               ))}
             </div>
           </div>
-          <p className="ai-limit-note">先问最多 3 个关键问题搭出骨架；之后只细化当前部分，可以随时保存退出。</p>
+          <p className="ai-limit-note">
+            只问会改变任务结构的关键问题。信息不足会明确标成“还不知道”，不会假装拆对；之后只细化当前部分。
+          </p>
         </section>
 
         <section className="ai-chat-card">
@@ -997,7 +1129,7 @@ export function AIClarifierPage({
             <div className="ai-mode-picker">
               <button type="button" onClick={() => startInterview("quick")}>
                 <strong>快速整理</strong>
-                <span>最多 3 问搭骨架，并把推荐部分拆到可以开始</span>
+                <span>优先问最影响结构的少量问题，确认骨架后再拆推荐部分</span>
               </button>
               <button type="button" onClick={() => startInterview("deep")}>
                 <strong>深入拆解</strong>
@@ -1040,6 +1172,14 @@ export function AIClarifierPage({
 
           {question && !loading ? (
             <div className="ai-answer-zone">
+              {question.support_message ? (
+                <p className="ai-support-note">{question.support_message}</p>
+              ) : null}
+              {question.why_this_question ? (
+                <p className="ai-question-reason">
+                  为什么问这个：{question.why_this_question}
+                </p>
+              ) : null}
               <div className="ai-options">
                 {question.options.map((option) => (
                   <button
@@ -1092,6 +1232,9 @@ export function AIClarifierPage({
                   <Check size={14} /> 结构草稿已建立
                 </span>
                 <h2>{skeleton.summary}</h2>
+                {skeleton.support_message ? (
+                  <p className="ai-support-note">{skeleton.support_message}</p>
+                ) : null}
                 <p className="skeleton-draft-note">
                   目前只是整体结构，还没有完成拆解。至少拆出一个可执行动作后，任务才可以开始。
                 </p>
@@ -1108,6 +1251,76 @@ export function AIClarifierPage({
                 ) : null}
                 {saveNotice ? (
                   <p className="ai-save-note" role="status">{saveNotice}</p>
+                ) : null}
+              </div>
+
+              <div className={`contract-check${skeletonConfirmed ? " is-confirmed" : ""}`}>
+                <div className="contract-check__head">
+                  <div>
+                    <span className="status-label">开始前检查关键信息</span>
+                    <strong>
+                      {skeletonConfirmed
+                        ? "结构已确认，可以继续拆当前部分"
+                        : "AI 不一定一次理解正确，请先看这三项"}
+                    </strong>
+                  </div>
+                  <span>{skeletonConfirmed ? "已确认" : "待确认"}</span>
+                </div>
+                <div className="contract-check__items">
+                  {contractItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className={`contract-check__item contract-check__item--${item.state}`}
+                    >
+                      <div>
+                        <span>{item.label}</span>
+                        <strong>{item.value || "尚未确认"}</strong>
+                      </div>
+                      <em>{contractStateLabel(item.state)}</em>
+                      {!skeletonConfirmed ? (
+                        <button
+                          type="button"
+                          className="text-button"
+                          onClick={() => correctContractItem(item)}
+                        >
+                          这里不对
+                        </button>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+                {!skeletonConfirmed ? (
+                  <>
+                    <p className="contract-check__note">
+                      “AI 推断”和“还不知道”的内容会保留为待确认，不会假装成事实。你可以先继续，之后随时修改。
+                    </p>
+                    <div className="contract-check__actions">
+                      <button
+                        type="button"
+                        className="button button--primary button--large"
+                        onClick={confirmSkeleton}
+                      >
+                        <Check size={16} />
+                        结构基本正确，继续
+                      </button>
+                      <button
+                        type="button"
+                        className="button button--secondary"
+                        onClick={() => {
+                          setRevisionOpen(true);
+                          window.setTimeout(
+                            () => revisionRef.current?.scrollIntoView({
+                              behavior: "smooth",
+                              block: "center"
+                            }),
+                            50
+                          );
+                        }}
+                      >
+                        整体需要调整
+                      </button>
+                    </div>
+                  </>
                 ) : null}
               </div>
 
@@ -1144,7 +1357,12 @@ export function AIClarifierPage({
                 ) : null}
               </div>
 
-              <details className="tree-revision">
+              <details
+                ref={revisionRef}
+                className="tree-revision"
+                open={revisionOpen}
+                onToggle={(event) => setRevisionOpen(event.currentTarget.open)}
+              >
                 <summary>和 AI 调整结构</summary>
                 <p>
                   可以输入“合并这两部分”“按时间顺序重排”“把这一部分拆成两块”等要求。
@@ -1272,7 +1490,7 @@ export function AIClarifierPage({
                 ) : null}
               </details>
 
-              {!refine ? (
+              {!refine && skeletonConfirmed ? (
                 <div className="ai-result-actions skeleton-actions">
                   {nextActionForPart ? (
                     <button
@@ -1343,6 +1561,16 @@ export function AIClarifierPage({
                   ) : null}
                   {refine.question && !refine.loading ? (
                     <div className="ai-answer-zone">
+                      {refine.question.support_message ? (
+                        <p className="ai-support-note">
+                          {refine.question.support_message}
+                        </p>
+                      ) : null}
+                      {refine.question.why_this_question ? (
+                        <p className="ai-question-reason">
+                          为什么问这个：{refine.question.why_this_question}
+                        </p>
+                      ) : null}
                       <div className="ai-options">
                         {refine.question.options.map((option) => (
                           <button
@@ -1391,6 +1619,11 @@ export function AIClarifierPage({
                     <div className="refine-preview">
                       <span className="status-label">局部细化提案</span>
                       <p>{refine.proposal.summary}</p>
+                      {refine.proposal.support_message ? (
+                        <p className="ai-support-note">
+                          {refine.proposal.support_message}
+                        </p>
+                      ) : null}
                       <strong>将为当前部分新增 {refine.proposal.nodes.length} 个步骤</strong>
                       <ul>
                         {refine.proposal.nodes.map((node) => (
@@ -1399,6 +1632,11 @@ export function AIClarifierPage({
                       </ul>
                       {refine.proposal.unknowns.length ? (
                         <p className="ai-unknown">待确认：{refine.proposal.unknowns.join("；")}</p>
+                      ) : null}
+                      {refine.proposal.assumptions?.length ? (
+                        <p className="ai-assumption">
+                          AI 先假设：{refine.proposal.assumptions.join("；")}
+                        </p>
                       ) : null}
                       <div className="ai-result-actions">
                         <button type="button" className="button button--primary button--large" onClick={applyRefine}>
@@ -1462,7 +1700,7 @@ export function AIClarifierPage({
           ) : (
             <div className="ai-status-summary">
               <span>正在搭骨架</span>
-              <p>先确认最终要交的东西和范围。最多 3 个关键问题，信息足够就直接生成主要部分。</p>
+              <p>先确认会改变结构的少数关键信息。能推断的会标出来，不知道的不会编造。</p>
             </div>
           )}
           {question?.checkpoint ? (

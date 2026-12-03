@@ -61,6 +61,13 @@ export interface TaskAttachment {
   truncated: boolean;
 }
 
+export interface TaskContractItem {
+  id: string;
+  label: string;
+  value: string;
+  state: "confirmed" | "inferred" | "unknown";
+}
+
 export interface DistractionEvent {
   id: string;
   task_id: string;
@@ -104,6 +111,9 @@ export interface Task {
     transcript_turns: number;
     assumptions: string[];
     unknowns: string[];
+    contract_items?: TaskContractItem[];
+    skeleton_confirmed?: boolean;
+    support_message?: string;
   };
 }
 

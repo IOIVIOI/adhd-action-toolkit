@@ -66,14 +66,16 @@ type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
 
 export function InboxPage({
   onClarifyTask,
-  embedded = false
+  embedded = false,
+  initialText = ""
 }: {
   onClarifyTask?: (taskId: string, rawText: string) => void;
   embedded?: boolean;
+  initialText?: string;
 } = {}) {
   const { navigate } = useRouter();
   const { tasks, createTask, markToday, updateTask, deleteTask, restoreTask, deferTask } = useApp();
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText);
   const [feedback, setFeedback] = useState("");
   const [limitMessage, setLimitMessage] = useState("");
   const [listening, setListening] = useState(false);
@@ -92,7 +94,7 @@ export function InboxPage({
   const recordingTimerRef = useRef<number | null>(null);
   const listeningRef = useRef(false);
   const autoNormalizeOnEndRef = useRef(false);
-  const textRef = useRef("");
+  const textRef = useRef(initialText);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(
