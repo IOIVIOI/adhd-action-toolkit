@@ -1,4 +1,5 @@
 import { NavigationShell } from "./components/NavigationShell";
+import { AssistantDock } from "./components/AssistantDock";
 import { ReloadPrompt } from "./components/ReloadPrompt";
 import { useApp } from "./context/AppContext";
 import { AssistantPage } from "./pages/AssistantPage";
@@ -58,6 +59,7 @@ export function App() {
         ) : null}
         {page}
       </NavigationShell>
+      <AssistantDock />
       <ReloadPrompt />
     </>
   );

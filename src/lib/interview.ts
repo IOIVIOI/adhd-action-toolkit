@@ -110,6 +110,7 @@ export interface AssistantRouteResult {
   message: string;
   support_message: string;
   capture_text?: string;
+  capture_title?: string;
   task_id?: string;
   plan_date?: string;
   suggested_replies: string[];
@@ -258,6 +259,7 @@ export async function routeAssistantMessage(input: {
       "你要把用户的一句自然语言转成最少、最安全的一步操作。",
       "可用动作只有 capture、clarify_task、open_tasks、open_schedule、open_rescue、answer。",
       "用户描述一件新任务或想先记下事情时，用 capture，并在 capture_text 中保留用户原话。",
+      "capture 同时给出 capture_title：把口语整理成一条清楚、简短的任务名，但不改变用户原意。",
       "用户明确指向已有任务并希望拆解时，用 clarify_task，task_id 必须来自候选任务。",
       "用户想看任务、下一步、今天清单或开始做时，用 open_tasks。",
       "用户想安排今天、明天或其他某天时，用 open_schedule；能确定日期时输出 YYYY-MM-DD 的 plan_date。",
@@ -276,7 +278,7 @@ export async function routeAssistantMessage(input: {
       JSON.stringify(taskSummary, null, 2),
       "",
       "返回结构：",
-      '{"action":"capture|clarify_task|open_tasks|open_schedule|open_rescue|answer","message":"我准备做什么","support_message":"一句具体的承接","capture_text":"仅在 capture 时填写","task_id":"仅在 clarify_task 时填写","plan_date":"可选 YYYY-MM-DD","suggested_replies":["短句1","短句2"]}'
+      '{"action":"capture|clarify_task|open_tasks|open_schedule|open_rescue|answer","message":"我准备做什么","support_message":"一句具体的承接","capture_text":"仅在 capture 时填写，保留原话","capture_title":"仅在 capture 时填写，清楚简短的任务名","task_id":"仅在 clarify_task 时填写","plan_date":"可选 YYYY-MM-DD","suggested_replies":["短句1","短句2"]}'
     ].join("\n")
   );
   const allowedActions: AssistantRouteAction[] = [
@@ -304,6 +306,9 @@ export async function routeAssistantMessage(input: {
   }
   if (result.action === "capture") {
     result.capture_text = String(result.capture_text || input.text).trim();
+    result.capture_title =
+      String(result.capture_title || result.capture_text).trim() ||
+      result.capture_text;
   }
   if (
     result.plan_date &&
