@@ -213,12 +213,14 @@ export function MethodLibraryPage() {
 
 function destinationForPage(page: Page) {
   const destinations: Record<Page, string | null> = {
-    home: "/",
+    assistant: "/assistant",
+    tasks: "/tasks",
+    home: "/assistant",
     inbox: "/inbox",
     task_clarifier: "/clarify",
     task_detail: "/task",
-    ai_clarifier: "/ai-clarify",
-    ai_planner: "/ai-plan",
+    ai_clarifier: "/assistant?mode=clarify",
+    ai_planner: "/schedule",
     start_mode: "/start",
     rescue_mode: "/rescue",
     method_library: null

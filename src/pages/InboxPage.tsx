@@ -64,7 +64,13 @@ interface SpeechRecognitionLike {
 
 type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
 
-export function InboxPage() {
+export function InboxPage({
+  onClarifyTask,
+  embedded = false
+}: {
+  onClarifyTask?: (taskId: string, rawText: string) => void;
+  embedded?: boolean;
+} = {}) {
   const { navigate } = useRouter();
   const { tasks, createTask, markToday, updateTask, deleteTask, restoreTask, deferTask } = useApp();
   const [text, setText] = useState("");
@@ -160,12 +166,14 @@ export function InboxPage() {
     }
   };
 
-  const confirmReviewedTasks = () => {
+  const confirmReviewedTasks = (continueFirst = false) => {
     if (!captureReview?.tasks.length) return;
     let createdCount = 0;
+    let firstCreated: Task | null = null;
     for (const candidate of captureReview.tasks) {
       const task = createTask(candidate.raw_text, "inbox");
       if (!task) continue;
+      if (!firstCreated) firstCreated = task;
       createdCount += 1;
       if (
         candidate.title ||
@@ -191,6 +199,13 @@ export function InboxPage() {
     textRef.current = "";
     setFeedback(`已添加 ${createdCount} 个任务。`);
     window.setTimeout(() => setFeedback(""), 2600);
+    if (continueFirst && firstCreated) {
+      if (onClarifyTask) {
+        onClarifyTask(firstCreated.id, firstCreated.raw_text);
+      } else {
+        navigate(`/ai-clarify?taskId=${firstCreated.id}`);
+      }
+    }
   };
 
   const addToday = (task: Task) => {
@@ -326,11 +341,13 @@ export function InboxPage() {
 
   return (
     <>
-      <PageHeader
-        eyebrow="记一件事"
-        title="先把事情倒出来"
-        description="不用排序，不用写完整，也不用决定什么时候做。原始文字会保留下来。"
-      />
+      {!embedded ? (
+        <PageHeader
+          eyebrow="记一件事"
+          title="先把事情倒出来"
+          description="不用排序，不用写完整，也不用决定什么时候做。原始文字会保留下来。"
+        />
+      ) : null}
 
       <section className="capture-panel">
         <form onSubmit={submit}>
@@ -417,13 +434,22 @@ export function InboxPage() {
                 </li>
               ))}
             </ul>
-            <button
-              type="button"
-              className="button button--primary"
-              onClick={confirmReviewedTasks}
-            >
-              添加这些任务
-            </button>
+            <div className="capture-review__actions">
+              <button
+                type="button"
+                className="button button--primary"
+                onClick={() => confirmReviewedTasks(false)}
+              >
+                添加这些任务
+              </button>
+              <button
+                type="button"
+                className="button button--secondary"
+                onClick={() => confirmReviewedTasks(true)}
+              >
+                添加并拆第一个任务
+              </button>
+            </div>
           </div>
         ) : null}
       {deletedTask ? (
@@ -463,15 +489,17 @@ export function InboxPage() {
                   <button
                     type="button"
                     className="button button--primary button--compact"
-                    onClick={() =>
-                      navigate(
-                        task.clarified_action
-                          ? `/start?taskId=${task.id}`
-                          : task.task_tree?.length
-                          ? `/task?taskId=${task.id}`
-                          : `/ai-clarify?taskId=${task.id}`
-                      )
-                    }
+                    onClick={() => {
+                      if (task.clarified_action) {
+                        navigate(`/start?taskId=${task.id}`);
+                      } else if (task.task_tree?.length) {
+                        navigate(`/task?taskId=${task.id}`);
+                      } else if (onClarifyTask) {
+                        onClarifyTask(task.id, task.raw_text);
+                      } else {
+                        navigate(`/ai-clarify?taskId=${task.id}`);
+                      }
+                    }}
                   >
                     {task.clarified_action ? (
                       <>

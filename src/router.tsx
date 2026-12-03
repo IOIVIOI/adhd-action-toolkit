@@ -22,7 +22,10 @@ interface RouterContextValue {
 }
 
 const pageByPath: Record<string, Page> = {
-  "/": "home",
+  "/": "assistant",
+  "/assistant": "assistant",
+  "/tasks": "tasks",
+  "/schedule": "ai_planner",
   "/inbox": "inbox",
   "/clarify": "task_clarifier",
   "/task": "task_detail",

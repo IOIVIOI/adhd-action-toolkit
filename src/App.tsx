@@ -1,7 +1,7 @@
-import { Layout } from "./components/Layout";
+import { NavigationShell } from "./components/NavigationShell";
 import { ReloadPrompt } from "./components/ReloadPrompt";
 import { useApp } from "./context/AppContext";
-import { HomePage } from "./pages/HomePage";
+import { AssistantPage } from "./pages/AssistantPage";
 import { InboxPage } from "./pages/InboxPage";
 import { MethodLibraryPage } from "./pages/MethodLibraryPage";
 import { RescuePage } from "./pages/RescuePage";
@@ -10,6 +10,7 @@ import { TaskClarifierPage } from "./pages/TaskClarifierPage";
 import { AIClarifierPage } from "./pages/AIClarifierPage";
 import { AIPlannerPage } from "./pages/AIPlannerPage";
 import { TaskTreeDetailPage } from "./pages/TaskTreeDetailPage";
+import { MyTasksPage } from "./pages/MyTasksPage";
 import { useRouter } from "./router";
 
 export function App() {
@@ -18,6 +19,10 @@ export function App() {
 
   const page = (() => {
     switch (location.page) {
+      case "assistant":
+        return <AssistantPage />;
+      case "tasks":
+        return <MyTasksPage />;
       case "inbox":
         return <InboxPage />;
       case "task_clarifier":
@@ -36,13 +41,13 @@ export function App() {
         return <MethodLibraryPage />;
       case "home":
       default:
-        return <HomePage />;
+        return <AssistantPage />;
     }
   })();
 
   return (
     <>
-      <Layout>
+      <NavigationShell>
         {storageError ? (
           <div className="storage-error" role="alert">
             <span>{storageError}</span>
@@ -52,7 +57,7 @@ export function App() {
           </div>
         ) : null}
         {page}
-      </Layout>
+      </NavigationShell>
       <ReloadPrompt />
     </>
   );

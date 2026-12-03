@@ -64,7 +64,7 @@ const quadrantMeta: Array<{
 const WELCOME_KEY = storageKey("welcome_seen");
 const ACTIVE_TODAY_KEY = storageKey("active_today");
 
-export function HomePage() {
+export function HomePage({ embedded = false }: { embedded?: boolean } = {}) {
   const { location, navigate } = useRouter();
   const {
     tasks,
@@ -291,7 +291,7 @@ export function HomePage() {
         }
       />
 
-      <section className="home-choice" aria-label="你现在最需要什么">
+      {!embedded ? <section className="home-choice" aria-label="你现在最需要什么">
         <div className="home-choice__head">
           <span className="status-label">现在从这里选</span>
           <h2>你现在最需要什么？</h2>
@@ -318,7 +318,7 @@ export function HomePage() {
             <span>先看看怎么重新接上</span>
           </button>
         </div>
-      </section>
+      </section> : null}
 
       <section className="focus-summary" aria-label="今天的专注统计">
         <Clock3 size={18} />
@@ -328,7 +328,7 @@ export function HomePage() {
         </div>
       </section>
 
-      {showWelcome ? (
+      {!embedded && showWelcome ? (
         <section className="welcome-card">
           <div className="welcome-card__head">
             <div>

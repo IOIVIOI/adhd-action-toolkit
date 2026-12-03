@@ -112,7 +112,7 @@ export function AIPlannerPage() {
   return (
     <>
       <PageHeader
-        eyebrow="安排一天"
+        eyebrow="我的日程"
         title="AI 帮我排一天"
         description="选一天，告诉 AI 你有哪些时间和固定安排。AI 只选少量重点，不把一天排满。"
         actions={

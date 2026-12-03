@@ -64,7 +64,11 @@ interface RefineState {
   allowExtended: boolean;
 }
 
-export function AIClarifierPage() {
+export function AIClarifierPage({
+  embedded = false
+}: {
+  embedded?: boolean;
+} = {}) {
   const { location, navigate } = useRouter();
   const { tasks, updateTask } = useApp();
   const taskId = location.params.get("taskId");
@@ -833,17 +837,21 @@ export function AIClarifierPage() {
   if (!selectedTask) {
     return (
       <>
-        <PageHeader
-          eyebrow="AI 任务规划"
-          title="先搭骨架，再逐块拆分"
-          description="AI 先整理主要部分，再只深入当前选中的一个部分。"
-        />
+        {!embedded ? (
+          <PageHeader
+            eyebrow="AI 任务规划"
+            title="先搭骨架，再逐块拆分"
+            description="AI 先整理主要部分，再只深入当前选中的一个部分。"
+          />
+        ) : null}
         <Section title="选择要拆的任务" description="原始文字不会改变。">
           {candidates.length === 0 ? (
             <button
               type="button"
               className="button button--primary"
-              onClick={() => navigate("/inbox")}
+              onClick={() =>
+                navigate(embedded ? "/assistant?mode=capture" : "/inbox")
+              }
             >
               先去记一件事
             </button>
@@ -853,7 +861,13 @@ export function AIClarifierPage() {
                 <li key={task.id}>
                   <button
                     type="button"
-                    onClick={() => navigate(`/ai-clarify?taskId=${task.id}`)}
+                    onClick={() =>
+                      navigate(
+                        embedded
+                          ? `/assistant?mode=clarify&taskId=${task.id}`
+                          : `/ai-clarify?taskId=${task.id}`
+                      )
+                    }
                   >
                     <span>{task.raw_text}</span>
                     <ArrowRight size={17} />
@@ -869,21 +883,23 @@ export function AIClarifierPage() {
 
   return (
     <>
-      <PageHeader
-        eyebrow="AI 任务规划 · B01 + B02"
-        title="先搭骨架，再逐块拆分"
-        description={`原话：${selectedTask.raw_text}`}
-        actions={
-          <button
-            type="button"
-            className="button button--ghost"
-            onClick={() => navigate(`/clarify?taskId=${selectedTask.id}`)}
-          >
-            <ArrowLeft size={16} />
-            自己写下一步
-          </button>
-        }
-      />
+      {!embedded ? (
+        <PageHeader
+          eyebrow="AI 任务规划 · B01 + B02"
+          title="先搭骨架，再逐块拆分"
+          description={`原话：${selectedTask.raw_text}`}
+          actions={
+            <button
+              type="button"
+              className="button button--ghost"
+              onClick={() => navigate(`/clarify?taskId=${selectedTask.id}`)}
+            >
+              <ArrowLeft size={16} />
+              自己写下一步
+            </button>
+          }
+        />
+      ) : null}
 
       <div className="ai-interview-layout">
         <section className="ai-context-card">

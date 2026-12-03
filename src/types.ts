@@ -1,4 +1,6 @@
 export type Page =
+  | "assistant"
+  | "tasks"
   | "home"
   | "inbox"
   | "task_clarifier"

@@ -30,12 +30,14 @@ export const categoryLabels: Record<MethodCategory, string> = {
 };
 
 export const pageLabels: Record<Page, string> = {
-  home: "首页",
+  assistant: "AI 助理",
+  tasks: "我的任务",
+  home: "AI 助理",
   inbox: "记一件事",
   task_clarifier: "拆成下一步",
   task_detail: "任务步骤",
-  ai_clarifier: "AI 任务访谈",
-  ai_planner: "安排一天",
+  ai_clarifier: "拆任务",
+  ai_planner: "我的日程",
   start_mode: "开始做",
   rescue_mode: "卡住了",
   method_library: "应对方法"
