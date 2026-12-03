@@ -105,3 +105,30 @@ export function clarificationStateLabel(
   if (state === "clarifying") return "正在拆分";
   return "还没细拆";
 }
+
+export interface TaskTreeDiff {
+  added: TaskNode[];
+  removed: TaskNode[];
+  renamed: Array<{ before: TaskNode; after: TaskNode }>;
+}
+
+export function diffTaskTree(
+  current: TaskNode[],
+  proposed: TaskNode[]
+): TaskTreeDiff {
+  const currentMap = new Map(current.map((node) => [node.id, node]));
+  const proposedMap = new Map(proposed.map((node) => [node.id, node]));
+  return {
+    added: proposed.filter((node) => !currentMap.has(node.id)),
+    removed: current.filter((node) => !proposedMap.has(node.id)),
+    renamed: proposed
+      .filter((node) => {
+        const before = currentMap.get(node.id);
+        return before && before.title !== node.title;
+      })
+      .map((node) => ({
+        before: currentMap.get(node.id) as TaskNode,
+        after: node
+      }))
+  };
+}

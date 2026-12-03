@@ -2,6 +2,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  Circle,
   ListFilter,
   Play,
   Plus,
@@ -44,7 +45,6 @@ export function TaskTreeDetailPage() {
   const [tree, setTree] = useState<TaskNode[]>([]);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
-  const [dirty, setDirty] = useState(false);
   const [feedback, setFeedback] = useState("");
 
   useEffect(() => {
@@ -56,7 +56,6 @@ export function TaskTreeDetailPage() {
         task.task_tree?.[0]?.id ??
         null
     );
-    setDirty(false);
   }, [task?.id]);
 
   const childrenByParent = useMemo(() => {
@@ -76,6 +75,12 @@ export function TaskTreeDetailPage() {
   const selectedHasActions = selectedChildren.some(
     (node) => node.level === "action"
   );
+  const selectedActionChildren = selectedChildren.filter(
+    (node) => node.level === "action"
+  );
+  const selectedDoneActions = selectedActionChildren.filter(
+    (node) => node.status === "done"
+  ).length;
   const stats = useMemo(() => workPackageStats(tree), [tree]);
   const hasAction = tree.some((node) => node.level === "action");
 
@@ -94,17 +99,26 @@ export function TaskTreeDetailPage() {
     setCollapsed(next);
   }, [selectedNodeId, tree, childrenByParent]);
 
-  const markDirty = () => {
-    setDirty(true);
-    setFeedback("");
+  const persistTree = (
+    nextTree: TaskNode[],
+    nextSelectedId: string | null = selectedNodeId
+  ) => {
+    if (!task) return;
+    updateTask(task.id, {
+      task_tree: nextTree,
+      selected_node_id: nextSelectedId ?? undefined,
+      status: task.status === "inbox" ? "clarified" : task.status
+    });
+    setFeedback("已自动保存");
   };
 
   const updateNode = (patch: Partial<TaskNode>) => {
     if (!selectedNodeId) return;
-    setTree((current) =>
-      current.map((node) => (node.id === selectedNodeId ? { ...node, ...patch } : node))
+    const nextTree = tree.map((node) =>
+      node.id === selectedNodeId ? { ...node, ...patch } : node
     );
-    markDirty();
+    setTree(nextTree);
+    persistTree(nextTree);
   };
 
   const addChild = (requestedLevel?: TaskNode["level"]) => {
@@ -137,9 +151,10 @@ export function TaskTreeDetailPage() {
       status: "todo",
       order: (childrenByParent.get(selectedNodeId) ?? []).length + 1
     };
-    setTree((current) => [...current, next]);
+    const nextTree = [...tree, next];
+    setTree(nextTree);
     setSelectedNodeId(next.id);
-    markDirty();
+    persistTree(nextTree, next.id);
   };
 
   const removeSelected = () => {
@@ -156,20 +171,10 @@ export function TaskTreeDetailPage() {
       });
     }
     const remaining = tree.filter((node) => !toRemove.has(node.id));
+    const nextSelected = remaining[0]?.id ?? null;
     setTree(remaining);
-    setSelectedNodeId(remaining[0]?.id ?? null);
-    markDirty();
-  };
-
-  const saveTree = () => {
-    if (!task) return;
-    updateTask(task.id, {
-      task_tree: tree,
-      selected_node_id: selectedNodeId ?? undefined,
-      status: tree.length ? "clarified" : "inbox"
-    });
-    setDirty(false);
-    setFeedback("任务步骤已保存。");
+    setSelectedNodeId(nextSelected);
+    persistTree(remaining, nextSelected);
   };
 
   const startSelectedAction = () => {
@@ -195,25 +200,61 @@ export function TaskTreeDetailPage() {
     );
   };
 
-  const completeSelectedPart = () => {
-    if (!selectedPart) return;
-    const nextTree = tree.map((node) =>
-      node.id === selectedPart.id
-        ? {
-            ...node,
-            status: "done" as const,
-            clarification_state: "ready" as const
-          }
-        : node
+  const setActionStatus = (
+    node: TaskNode,
+    requestedStatus?: TaskNode["status"]
+  ) => {
+    if (node.level !== "action") return;
+    const nextStatus: TaskNode["status"] =
+      requestedStatus ?? (node.status === "done" ? "todo" : "done");
+    const parentPart = parentWorkPackage(node, tree);
+    let nextTree = tree.map((item) =>
+      item.id === node.id ? { ...item, status: nextStatus } : item
     );
-    const next = nextWorkPackage(nextTree, selectedPart.id);
+    if (parentPart) {
+      const partActions = nextTree.filter(
+        (item) =>
+          item.parent_id === parentPart.id && item.level === "action"
+      );
+      const allDone =
+        partActions.length > 0 &&
+        partActions.every((item) => item.status === "done");
+      nextTree = nextTree.map((item) =>
+        item.id === parentPart.id
+          ? {
+              ...item,
+              status: allDone
+                ? "done"
+                : nextStatus !== "todo"
+                  ? "in_progress"
+                  : "todo",
+              clarification_state: "ready"
+            }
+          : item
+      );
+    }
+    const remainingAction = parentPart
+      ? nextTree.find(
+          (item) =>
+            item.parent_id === parentPart.id &&
+            item.level === "action" &&
+            item.status !== "done"
+        )
+      : null;
+    const nextPart = parentPart
+      ? nextWorkPackage(nextTree, parentPart.id)
+      : null;
+    const nextSelectedId =
+      remainingAction?.id ?? nextPart?.id ?? node.id;
     setTree(nextTree);
-    setSelectedNodeId(next?.id ?? selectedPart.id);
-    markDirty();
+    setSelectedNodeId(nextSelectedId);
+    persistTree(nextTree, nextSelectedId);
     setFeedback(
-      next
-        ? `已完成“${selectedPart.title}”，下一部分是“${next.title}”。记得保存。`
-        : `已完成“${selectedPart.title}”，所有主要部分都已完成。记得保存。`
+      nextStatus === "done"
+        ? remainingAction
+          ? `完成一步。下一步：${remainingAction.title}`
+          : `这一部分已完成。${nextPart ? `下一部分：${nextPart.title}` : "全部任务步骤已完成。"}`
+        : "已恢复为未完成"
     );
   };
 
@@ -241,9 +282,19 @@ export function TaskTreeDetailPage() {
           ? "done"
           : inferClarificationState(node, tree)
         : undefined;
+    const actionChildren = children.filter(
+      (child) => child.level === "action"
+    );
+    const doneActions = actionChildren.filter(
+      (child) => child.status === "done"
+    ).length;
     return (
       <li key={node.id} className={`task-tree-branch task-tree-branch--${node.level}`}>
-        <div className="task-tree-row">
+        <div
+          className={`task-tree-row${
+            node.level === "action" ? " task-tree-row--action" : ""
+          }`}
+        >
           <button
             type="button"
             className="task-tree-toggle"
@@ -272,9 +323,35 @@ export function TaskTreeDetailPage() {
                     : clarificationStateLabel(clarificationState)}
                 </em>
               ) : null}
+              {actionChildren.length ? (
+                <em className="task-progress-badge">
+                  {doneActions}/{actionChildren.length} 步
+                </em>
+              ) : null}
             </span>
             <strong>{node.title}</strong>
           </button>
+          {node.level === "action" ? (
+            <button
+              type="button"
+              className={`task-action-done${
+                node.status === "done" ? " is-done" : ""
+              }`}
+              onClick={() => setActionStatus(node)}
+              aria-label={
+                node.status === "done"
+                  ? `恢复未完成：${node.title}`
+                  : `完成这一步：${node.title}`
+              }
+              title={node.status === "done" ? "恢复未完成" : "完成这一步"}
+            >
+              {node.status === "done" ? (
+                <Check size={17} />
+              ) : (
+                <Circle size={17} />
+              )}
+            </button>
+          ) : null}
         </div>
         {children.length && !isCollapsed ? (
           <ul className="task-tree-children">{children.map(renderNode)}</ul>
@@ -367,6 +444,17 @@ export function TaskTreeDetailPage() {
 
         <aside className="task-detail-side">
           <span className="status-label">当前这一步</span>
+          {selectedPart && selectedActionChildren.length ? (
+            <div className="part-focus-summary">
+              <div>
+                <span>当前部分</span>
+                <strong>{selectedPart.title}</strong>
+              </div>
+              <em>
+                {selectedDoneActions}/{selectedActionChildren.length} 步完成
+              </em>
+            </div>
+          ) : null}
           {selectedNode ? (
             <>
               <label className="field">
@@ -518,42 +606,47 @@ export function TaskTreeDetailPage() {
                   <StatusPills
                     value={selectedNode.status}
                     options={nodeStatusOptions}
-                    onChange={(status) => updateNode({ status })}
+                    onChange={(status) => {
+                      setActionStatus(selectedNode, status);
+                    }}
                     label="做到哪一步"
                   />
+                  <button
+                    type="button"
+                    className="button button--secondary button--large"
+                    onClick={() => setActionStatus(selectedNode)}
+                  >
+                    <Check size={16} />
+                    {selectedNode.status === "done"
+                      ? "恢复为未完成"
+                      : "完成这一步"}
+                  </button>
                 </>
               ) : null}
 
-              <div className="task-detail-actions">
-                {selectedPart ? (
+              <details className="action-more">
+                <summary>更多编辑操作</summary>
+                <div>
                   <button
                     type="button"
                     className="button button--secondary"
-                    onClick={completeSelectedPart}
-                    disabled={selectedPart.status === "done"}
+                    onClick={() => addChild()}
                   >
-                    <Check size={15} /> 完成这一部分
+                    <Plus size={15} />
+                    {selectedNode.level === "goal"
+                      ? "添加作业成果"
+                      : selectedNode.level === "deliverable"
+                        ? "添加任务部分"
+                        : selectedNode.level === "work_package" &&
+                            !selectedHasActions
+                          ? "自己写第一个动作"
+                          : "添加下一步动作"}
                   </button>
-                ) : null}
-                <button
-                  type="button"
-                  className="button button--secondary"
-                  onClick={() => addChild()}
-                >
-                  <Plus size={15} />
-                  {selectedNode.level === "goal"
-                    ? "添加作业成果"
-                    : selectedNode.level === "deliverable"
-                      ? "添加任务部分"
-                      : selectedNode.level === "work_package" &&
-                          !selectedHasActions
-                        ? "自己写第一个动作"
-                        : "添加下一步动作"}
-                </button>
-                <button type="button" className="button button--danger" onClick={removeSelected}>
-                  <Trash2 size={15} /> 删除
-                </button>
-              </div>
+                  <button type="button" className="button button--danger" onClick={removeSelected}>
+                    <Trash2 size={15} /> 删除
+                  </button>
+                </div>
+              </details>
 
               {selectedNode.level === "action" ? (
                 <button type="button" className="button button--primary button--large" onClick={startSelectedAction}>
@@ -571,9 +664,6 @@ export function TaskTreeDetailPage() {
           ) : (
             <p className="inline-empty">先选一个任务部分，右侧只显示这一部分要做什么。</p>
           )}
-          <button type="button" className="button button--secondary" onClick={saveTree} disabled={!dirty}>
-            <Check size={16} /> 保存任务步骤
-          </button>
           <button type="button" className="button button--secondary" onClick={addToToday} disabled={!hasAction}>
             放到今天
           </button>

@@ -6,7 +6,9 @@ import {
   Mic,
   MicOff,
   Pencil,
+  Play,
   Send,
+  Sparkles,
   Trash2,
   Timer
 } from "lucide-react";
@@ -25,6 +27,10 @@ import {
 } from "../components/ui";
 import { taskStatusLabel, useApp } from "../context/AppContext";
 import { detectReferral, type ReferralResult } from "../lib/safety";
+import {
+  normalizeCapturedTasks,
+  type CaptureNormalization
+} from "../lib/interview";
 import { useRouter } from "../router";
 import type { Task, TaskStatus } from "../types";
 import { ReferralNotice } from "../components/ui";
@@ -66,6 +72,9 @@ export function InboxPage() {
   const [editAction, setEditAction] = useState("");
   const [editStatus, setEditStatus] = useState<TaskStatus>("inbox");
   const [deletedTask, setDeletedTask] = useState<Task | null>(null);
+  const [normalizing, setNormalizing] = useState(false);
+  const [captureReview, setCaptureReview] =
+    useState<CaptureNormalization | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -99,10 +108,66 @@ export function InboxPage() {
       return;
     }
     setText("");
+    setCaptureReview(null);
     setReferral(null);
     setFeedback("已记下来，原始文字保持原样。");
     window.setTimeout(() => setFeedback(""), 2400);
     inputRef.current?.focus();
+  };
+
+  const normalizeInput = async () => {
+    const value = text.trim();
+    if (!value || normalizing) return;
+    const safety = detectReferral(value);
+    if (safety) {
+      setReferral(safety);
+      return;
+    }
+    setNormalizing(true);
+    setFeedback("");
+    setReferral(null);
+    try {
+      const result = await normalizeCapturedTasks({ text: value });
+      setCaptureReview(result);
+    } catch (error) {
+      setFeedback(
+        error instanceof Error ? error.message : "暂时没有整理好，可以直接添加任务。"
+      );
+    } finally {
+      setNormalizing(false);
+    }
+  };
+
+  const confirmReviewedTasks = () => {
+    if (!captureReview?.tasks.length) return;
+    let createdCount = 0;
+    for (const candidate of captureReview.tasks) {
+      const task = createTask(candidate.raw_text, "inbox");
+      if (!task) continue;
+      createdCount += 1;
+      if (
+        candidate.title ||
+        candidate.deliverable ||
+        candidate.constraints?.length ||
+        candidate.unknowns.length
+      ) {
+        updateTask(task.id, {
+          clarified_title: candidate.title,
+          completion_criteria: candidate.deliverable,
+          ai_meta: {
+            generated_at: new Date().toISOString(),
+            model: "deepseek-chat",
+            transcript_turns: 1,
+            assumptions: captureReview.assumptions,
+            unknowns: candidate.unknowns
+          }
+        });
+      }
+    }
+    setCaptureReview(null);
+    setText("");
+    setFeedback(`已添加 ${createdCount} 个任务。`);
+    window.setTimeout(() => setFeedback(""), 2600);
   };
 
   const addToday = (task: Task) => {
@@ -220,6 +285,15 @@ export function InboxPage() {
               {listening ? "停止语音" : "语音输入"}
             </button>
             <button
+              type="button"
+              className="button button--secondary"
+              onClick={normalizeInput}
+              disabled={!text.trim() || normalizing}
+            >
+              <Sparkles size={16} />
+              {normalizing ? "整理中…" : "AI 帮我整理"}
+            </button>
+            <button
               type="submit"
               className="button button--primary"
               disabled={!text.trim()}
@@ -239,6 +313,44 @@ export function InboxPage() {
           <p className="form-feedback form-feedback--warning" role="alert">
             {limitMessage}
           </p>
+        ) : null}
+        {captureReview ? (
+          <div className="capture-review">
+            <div className="capture-review__head">
+              <div>
+                <span className="status-label">AI 整理结果</span>
+                <strong>{captureReview.summary}</strong>
+              </div>
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => setCaptureReview(null)}
+              >
+                返回编辑
+              </button>
+            </div>
+            <ul>
+              {captureReview.tasks.map((candidate, index) => (
+                <li key={`${candidate.title}-${index}`}>
+                  <strong>{candidate.title}</strong>
+                  <p>{candidate.raw_text}</p>
+                  {candidate.deliverable ? (
+                    <small>要交的东西：{candidate.deliverable}</small>
+                  ) : null}
+                  {candidate.unknowns.length ? (
+                    <small>待确认：{candidate.unknowns.join("；")}</small>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+            <button
+              type="button"
+              className="button button--primary"
+              onClick={confirmReviewedTasks}
+            >
+              添加这些任务
+            </button>
+          </div>
         ) : null}
       {deletedTask ? (
         <div className="toast toast--undo" role="status">
@@ -276,52 +388,76 @@ export function InboxPage() {
                 <div className="inbox-item__actions">
                   <button
                     type="button"
-                    className="button button--ghost button--compact"
-                    onClick={() => beginEdit(task)}
+                    className="button button--primary button--compact"
+                    onClick={() =>
+                      navigate(
+                        task.clarified_action
+                          ? `/start?taskId=${task.id}`
+                          : task.task_tree?.length
+                          ? `/task?taskId=${task.id}`
+                          : `/ai-clarify?taskId=${task.id}`
+                      )
+                    }
                   >
-                    <Pencil size={15} />
-                    编辑
+                    {task.clarified_action ? (
+                      <>
+                        <Play size={15} /> 开始这一小步
+                      </>
+                    ) : (
+                      <>
+                        <ListFilter size={15} />
+                        {task.task_tree?.length ? "查看任务步骤" : "拆成下一步"}
+                      </>
+                    )}
                   </button>
                   <button
                     type="button"
-                    className="button button--compact"
+                    className="button button--secondary button--compact"
                     onClick={() => addToday(task)}
                     disabled={task.is_today}
                   >
                     <CalendarPlus size={15} />
                     {task.is_today ? "已放到今天" : "放到今天"}
                   </button>
-                  <button
-                    type="button"
-                    className="button button--secondary button--compact"
-                    onClick={() =>
-                      navigate(
-                        task.task_tree?.length
-                          ? `/task?taskId=${task.id}`
-                          : `/ai-clarify?taskId=${task.id}`
-                      )
-                    }
-                  >
-                    <ListFilter size={15} />
-                    {task.task_tree?.length ? "查看任务步骤" : "拆成下一步"}
-                  </button>
-                  <button
-                    type="button"
-                    className="button button--ghost button--compact"
-                    onClick={() => deferTask(task.id)}
-                    disabled={task.status === "deferred"}
-                  >
-                    <Timer size={15} />
-                    先放着
-                  </button>
-                  <button
-                    type="button"
-                    className="button button--danger button--compact"
-                    onClick={() => removeTask(task)}
-                  >
-                    <Trash2 size={15} />
-                    删除
-                  </button>
+                  <details className="action-more">
+                    <summary>更多</summary>
+                    <div>
+                      <button
+                        type="button"
+                        className="button button--ghost button--compact"
+                        onClick={() => beginEdit(task)}
+                      >
+                        <Pencil size={15} />
+                        编辑
+                      </button>
+                      {task.task_tree?.length ? (
+                        <button
+                          type="button"
+                          className="button button--ghost button--compact"
+                          onClick={() => navigate(`/task?taskId=${task.id}`)}
+                        >
+                          查看任务步骤
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="button button--ghost button--compact"
+                        onClick={() => deferTask(task.id)}
+                        disabled={task.status === "deferred"}
+                      >
+                        <Timer size={15} />
+                        先放着
+                      </button>
+                      <button
+                        type="button"
+                        className="button button--danger button--compact"
+                        onClick={() => removeTask(task)}
+                      >
+                        <Trash2 size={15} />
+                        删除
+                      </button>
+                    </div>
+                  </details>
                 </div>
                 {editingTask?.id === task.id ? (
                   <div className="inbox-editor">

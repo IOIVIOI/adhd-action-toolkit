@@ -5,6 +5,7 @@ import {
   Mic,
   MicOff,
   Paperclip,
+  Play,
   Sparkles,
   X
 } from "lucide-react";
@@ -15,11 +16,13 @@ import { createId } from "../lib/id";
 import {
   buildTaskSkeleton,
   refineNodeTurn,
+  reviseTaskTree,
   type ClarifyQuestion,
   type InterviewMessage,
   type RefineProposal,
   type RefineQuestion,
-  type TaskSkeleton
+  type TaskSkeleton,
+  type TreeRevision
 } from "../lib/interview";
 import {
   deleteAttachmentText,
@@ -31,8 +34,8 @@ import {
 import { useRouter } from "../router";
 import {
   clarificationStateLabel,
+  diffTaskTree,
   inferClarificationState,
-  nextWorkPackage,
   parentWorkPackage,
   recommendedWorkPackage,
   workPackageStats
@@ -90,6 +93,10 @@ export function AIClarifierPage() {
   const [attachments, setAttachments] = useState<ExtractedAttachment[]>([]);
   const [attachmentLoading, setAttachmentLoading] = useState(false);
   const [saveNotice, setSaveNotice] = useState("");
+  const [revisionPrompt, setRevisionPrompt] = useState("");
+  const [revision, setRevision] = useState<TreeRevision | null>(null);
+  const [revisionLoading, setRevisionLoading] = useState(false);
+  const [revisionError, setRevisionError] = useState("");
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const loadedExistingTreeRef = useRef(false);
@@ -156,6 +163,24 @@ export function AIClarifierPage() {
   const currentPartState = selectedPart
     ? inferClarificationState(selectedPart, tree)
     : undefined;
+  const activePart =
+    selectedNode?.level === "work_package" ? selectedNode : selectedPart;
+  const activePartActions = activePart
+    ? tree.filter(
+        (node) =>
+          node.parent_id === activePart.id &&
+          node.level === "action" &&
+          node.status !== "done"
+      )
+    : [];
+  const nextActionForPart =
+    selectedNode?.level === "action" && selectedNode.status !== "done"
+      ? selectedNode
+      : activePartActions[0] ?? null;
+  const revisionDiff = useMemo(
+    () => (revision ? diffTaskTree(tree, revision.task_tree) : null),
+    [revision, tree]
+  );
   const errorCopy =
     error === "AI_QUOTA_EXHAUSTED"
       ? "本月体验资源已用完。手动编辑、应对方法和已有任务仍然可用。"
@@ -257,7 +282,7 @@ export function AIClarifierPage() {
     setTree(result.task_tree);
     setQuestion(null);
     setSelectedNodeId(recommendedId);
-    setSaveNotice("任务骨架已自动保存");
+    setSaveNotice("结构草稿已自动保存");
     setMessages((current) => [
       ...current,
       { role: "assistant", content: `任务骨架：${result.summary}` }
@@ -286,6 +311,9 @@ export function AIClarifierPage() {
     setQuestion(null);
     setError("");
     setSaveNotice("");
+    setRevision(null);
+    setRevisionPrompt("");
+    setRevisionError("");
     const initialMessages: InterviewMessage[] = [
       { role: "user", content: selectedTask.raw_text }
     ];
@@ -352,6 +380,9 @@ export function AIClarifierPage() {
     setError("");
     setRefine(null);
     setSaveNotice("");
+    setRevision(null);
+    setRevisionPrompt("");
+    setRevisionError("");
     setCollapsedNodeIds(new Set());
   };
 
@@ -651,70 +682,91 @@ export function AIClarifierPage() {
     setListening(false);
   };
 
-  const saveCurrentTree = () => {
-    if (!selectedTask || !tree.length) return;
-    persistTreeState(tree, selectedNodeId);
-    setSaveNotice("任务步骤已保存，可以随时回来继续");
-  };
-
   const saveAndOpenDetail = () => {
     if (!selectedTask || !tree.length) return;
     persistTreeState(tree, selectedNodeId);
     navigate(`/task?taskId=${selectedTask.id}`);
   };
 
-  const saveAndStart = () => {
-    if (!selectedTask) return;
-    const firstAction =
-      (selectedNode?.level === "action" ? selectedNode : null) ??
-      tree.find((node) => node.level === "action");
-    if (!firstAction) return;
-    persistTreeState(tree, firstAction.id);
+  const startSelectedPart = () => {
+    if (!selectedTask || !nextActionForPart) return;
+    persistTreeState(tree, nextActionForPart.id);
     updateTask(selectedTask.id, {
-      clarified_title: firstAction.title,
-      clarified_action: firstAction.action || firstAction.title,
-      completion_criteria: firstAction.criteria,
-      start_cue: firstAction.start_cue,
-      stop_point: firstAction.stop_point,
-      selected_node_id: firstAction.id,
+      clarified_title: nextActionForPart.title,
+      clarified_action:
+        nextActionForPart.action || nextActionForPart.title,
+      completion_criteria: nextActionForPart.criteria,
+      start_cue: nextActionForPart.start_cue,
+      stop_point: nextActionForPart.stop_point,
+      selected_node_id: nextActionForPart.id,
       status: "ready"
     });
     navigate(`/start?taskId=${selectedTask.id}&saved=1`);
   };
 
-  const completeSelectedPart = () => {
-    if (!selectedTask) return;
-    const part =
-      selectedNode?.level === "work_package" ? selectedNode : selectedPart;
-    if (!part) return;
-    const nextTree = tree.map((node) =>
-      node.id === part.id
-        ? {
-            ...node,
-            status: "done" as const,
-            clarification_state: "ready" as const
-          }
-        : node
-    );
-    const next = nextWorkPackage(nextTree, part.id);
+  const requestTreeRevision = async () => {
+    if (!selectedTask || !revisionPrompt.trim() || revisionLoading) return;
+    setRevisionLoading(true);
+    setRevisionError("");
+    setRevision(null);
+    try {
+      const result = await reviseTaskTree({
+        taskText: selectedTask.raw_text,
+        taskTree: tree,
+        selectedNodeId,
+        instruction: revisionPrompt.trim()
+      });
+      setRevision(result);
+    } catch (error) {
+      setRevisionError(
+        error instanceof Error ? error.message : "AI 没有整理出修改方案"
+      );
+    } finally {
+      setRevisionLoading(false);
+    }
+  };
+
+  const applyTreeRevision = () => {
+    if (!revision || !selectedTask) return;
+    const nextTree = revision.task_tree;
+    const recommendedId =
+      revision.recommended_work_package_id ||
+      recommendedWorkPackage(nextTree)?.id ||
+      nextTree[0]?.id ||
+      null;
     setTree(nextTree);
+    setSelectedNodeId(recommendedId);
     setSkeleton((current) =>
-      current ? { ...current, task_tree: nextTree } : current
+      current
+        ? {
+            ...current,
+            task_tree: nextTree,
+            recommended_work_package_id: recommendedId ?? ""
+          }
+        : current
     );
-    setSelectedNodeId(next?.id ?? part.id);
-    persistTreeState(nextTree, next?.id ?? part.id);
-    setSaveNotice(
-      next
-        ? `已完成“${part.title}”，下一部分是“${next.title}”`
-        : `已完成“${part.title}”，所有主要部分都已完成`
-    );
+    setRevision(null);
+    setRevisionPrompt("");
+    setSaveNotice("结构修改已应用并自动保存");
+    persistTreeState(nextTree, recommendedId);
+  };
+
+  const cancelTreeRevision = () => {
+    setRevision(null);
+    setRevisionError("");
   };
 
   const updateSelectedNode = (patch: Partial<TaskNode>) => {
     if (!selectedNodeId) return;
-    setTree((current) =>
-      current.map((node) => (node.id === selectedNodeId ? { ...node, ...patch } : node))
+    const nextTree = tree.map((node) =>
+      node.id === selectedNodeId ? { ...node, ...patch } : node
     );
+    setTree(nextTree);
+    setSkeleton((current) =>
+      current ? { ...current, task_tree: nextTree } : current
+    );
+    persistTreeState(nextTree, selectedNodeId);
+    setSaveNotice("已自动保存");
   };
 
   const toggleNode = (nodeId: string) => {
@@ -875,7 +927,7 @@ export function AIClarifierPage() {
             <strong>{skeleton ? "任务骨架" : "AI 任务规划"}</strong>
             <span>
               {mode ? (mode === "quick" ? "快速模式" : "深挖模式") : "选择模式"}
-              {skeleton ? ` · 已完成 ${stats.done}/${stats.total} 个部分` : ""}
+              {skeleton ? ` · 已有动作 ${stats.ready}/${stats.total} 个部分` : ""}
             </span>
             <button
               type="button"
@@ -1015,12 +1067,15 @@ export function AIClarifierPage() {
             <div className="ai-result-card">
               <div className="skeleton-summary">
                 <span className="status-label">
-                  <Check size={14} /> 任务骨架已建立
+                  <Check size={14} /> 结构草稿已建立
                 </span>
                 <h2>{skeleton.summary}</h2>
+                <p className="skeleton-draft-note">
+                  目前只是整体结构，还没有完成拆解。至少拆出一个可执行动作后，任务才可以开始。
+                </p>
                 <div className="skeleton-stats">
-                  <span>已完成 {stats.done}/{stats.total} 个部分</span>
-                  <span>可以开始 {stats.ready} 个</span>
+                  <span>已有动作 {stats.ready}/{stats.total} 个部分</span>
+                  <span>已执行 {stats.done} 个</span>
                   <span>还没细拆 {stats.pending} 个</span>
                 </div>
                 {selectedPart ? (
@@ -1067,39 +1122,121 @@ export function AIClarifierPage() {
                 ) : null}
               </div>
 
+              <details className="tree-revision">
+                <summary>和 AI 调整结构</summary>
+                <p>
+                  可以输入“合并这两部分”“按时间顺序重排”“把这一部分拆成两块”等要求。
+                  AI 只生成修改预览，确认后才应用。
+                </p>
+                <textarea
+                  rows={3}
+                  value={revisionPrompt}
+                  onChange={(event) => setRevisionPrompt(event.target.value)}
+                  placeholder="例如：把“联系访谈对象”和“完成访谈”合并，并把“分析资料”放到它后面"
+                />
+                <button
+                  type="button"
+                  className="button button--secondary button--compact"
+                  onClick={requestTreeRevision}
+                  disabled={!revisionPrompt.trim() || revisionLoading}
+                >
+                  <Sparkles size={15} />
+                  {revisionLoading ? "正在生成修改预览…" : "生成修改预览"}
+                </button>
+                {revisionError ? (
+                  <p className="form-error">{revisionError}</p>
+                ) : null}
+                {revision && revisionDiff ? (
+                  <div className="tree-revision-preview">
+                    <span className="status-label">修改预览</span>
+                    <p>{revision.summary}</p>
+                    {revisionDiff.added.length ? (
+                      <div>
+                        <strong>新增</strong>
+                        <span>
+                          {revisionDiff.added.map((node) => node.title).join("；")}
+                        </span>
+                      </div>
+                    ) : null}
+                    {revisionDiff.removed.length ? (
+                      <div>
+                        <strong>删除</strong>
+                        <span>
+                          {revisionDiff.removed.map((node) => node.title).join("；")}
+                        </span>
+                      </div>
+                    ) : null}
+                    {revisionDiff.renamed.length ? (
+                      <div>
+                        <strong>重命名</strong>
+                        <span>
+                          {revisionDiff.renamed
+                            .map(
+                              (item) =>
+                                `${item.before.title} → ${item.after.title}`
+                            )
+                            .join("；")}
+                        </span>
+                      </div>
+                    ) : null}
+                    {!revisionDiff.added.length &&
+                    !revisionDiff.removed.length &&
+                    !revisionDiff.renamed.length ? (
+                      <div>
+                        <strong>结构变化</strong>
+                        <span>主要是层级或顺序调整，请结合上方摘要确认。</span>
+                      </div>
+                    ) : null}
+                    {revision.unknowns.length ? (
+                      <div>
+                        <strong>待确认</strong>
+                        <span>{revision.unknowns.join("；")}</span>
+                      </div>
+                    ) : null}
+                    <div className="ai-result-actions">
+                      <button
+                        type="button"
+                        className="button button--primary"
+                        onClick={applyTreeRevision}
+                      >
+                        应用修改
+                      </button>
+                      <button
+                        type="button"
+                        className="button button--ghost"
+                        onClick={cancelTreeRevision}
+                      >
+                        取消
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+              </details>
+
               {!refine ? (
                 <div className="ai-result-actions skeleton-actions">
-                  <button
-                    type="button"
-                    className="button button--primary button--large"
-                    onClick={refineSelectedNode}
-                    disabled={loading || !selectedNode}
-                  >
-                    <Sparkles size={16} />
-                    和 AI 拆选中部分
-                  </button>
-                  <button
-                    type="button"
-                    className="button button--secondary"
-                    onClick={completeSelectedPart}
-                    disabled={!selectedPart || selectedPart.status === "done"}
-                  >
-                    <Check size={16} />
-                    完成本部分
-                  </button>
-                  <button type="button" className="button button--secondary" onClick={saveCurrentTree}>
-                    保存任务步骤
-                  </button>
+                  {nextActionForPart ? (
+                    <button
+                      type="button"
+                      className="button button--primary button--large"
+                      onClick={startSelectedPart}
+                    >
+                      <Play size={16} />
+                      开始这一小步
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="button button--primary button--large"
+                      onClick={refineSelectedNode}
+                      disabled={loading || !selectedNode}
+                    >
+                      <Sparkles size={16} />
+                      继续拆当前部分
+                    </button>
+                  )}
                   <button type="button" className="button button--secondary" onClick={saveAndOpenDetail}>
-                    保存并查看详情
-                  </button>
-                  <button
-                    type="button"
-                    className="button button--secondary"
-                    onClick={saveAndStart}
-                    disabled={!tree.some((node) => node.level === "action")}
-                  >
-                    保存并现在启动 <ArrowRight size={16} />
+                    回到任务总览
                   </button>
                 </div>
               ) : null}

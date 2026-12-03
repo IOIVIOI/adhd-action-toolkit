@@ -6,6 +6,20 @@ export interface InterviewMessage {
   content: string;
 }
 
+export interface CaptureTaskCandidate {
+  raw_text: string;
+  title: string;
+  deliverable?: string;
+  constraints?: string[];
+  unknowns: string[];
+}
+
+export interface CaptureNormalization {
+  summary: string;
+  tasks: CaptureTaskCandidate[];
+  assumptions: string[];
+}
+
 export interface ClarifyQuestion {
   status: "question";
   message: string;
@@ -26,6 +40,13 @@ export interface TaskSkeleton {
 }
 
 export type SkeletonTurn = ClarifyQuestion | TaskSkeleton;
+
+export interface TreeRevision {
+  summary: string;
+  task_tree: TaskNode[];
+  recommended_work_package_id?: string;
+  unknowns: string[];
+}
 
 export interface ClarifyReady {
   status: "ready";
@@ -138,6 +159,52 @@ async function callJson<T>(system: string, user: string): Promise<T> {
   }
 }
 
+export async function normalizeCapturedTasks(input: {
+  text: string;
+  attachments?: ExtractedAttachment[];
+}): Promise<CaptureNormalization> {
+  const result = await callJson<CaptureNormalization>(
+    [
+      "你是 ADHD 自助网站中的任务录入整理器。",
+      "用户可能使用语音输入，内容会有口语重复、指代、插入语或多个意图。",
+      "先整理用户真正想做的事，不要诊断，不要评价，不要立即生成长计划。",
+      "如果包含多个相对独立的任务，拆成 1–6 个候选任务；同一任务内部的步骤不要拆成多个任务。",
+      "每个候选任务保留 raw_text，并给出清楚的 title。",
+      "已知交付物和约束可以提取；不确定信息写入 unknowns，不得编造。",
+      "只返回 JSON，不返回 Markdown。"
+    ].join("\n"),
+    [
+      "用户输入：",
+      input.text,
+      "附件上下文：",
+      attachmentPromptContext(input.attachments ?? []),
+      "",
+      "返回结构：",
+      '{"summary":"我理解你想……","tasks":[{"raw_text":"保留相关原话","title":"清楚的候选任务名","deliverable":"可选","constraints":[],"unknowns":[]}],"assumptions":[]}'
+    ].join("\n")
+  );
+  if (!result.summary || !Array.isArray(result.tasks) || !result.tasks.length) {
+    throw new Error("AI 没有整理出候选任务");
+  }
+  result.tasks = result.tasks
+    .filter((task) => task && typeof task === "object")
+    .map((task) => ({
+      raw_text: String(task.raw_text || input.text),
+      title: String(task.title || task.raw_text || "未命名任务"),
+      deliverable: task.deliverable ? String(task.deliverable) : undefined,
+      constraints: Array.isArray(task.constraints)
+        ? task.constraints.map(String)
+        : [],
+      unknowns: Array.isArray(task.unknowns) ? task.unknowns.map(String) : []
+    }))
+    .slice(0, 6);
+  if (!result.tasks.length) throw new Error("AI 没有整理出候选任务");
+  result.assumptions = Array.isArray(result.assumptions)
+    ? result.assumptions.map(String)
+    : [];
+  return result;
+}
+
 export async function buildTaskSkeleton(input: {
   taskText: string;
   location: string;
@@ -188,6 +255,60 @@ export async function buildTaskSkeleton(input: {
     ].join("\n")
   );
   validateTaskSkeleton(result);
+  return result;
+}
+
+export async function reviseTaskTree(input: {
+  taskText: string;
+  taskTree: TaskNode[];
+  selectedNodeId?: string | null;
+  instruction: string;
+}): Promise<TreeRevision> {
+  const selected = input.selectedNodeId
+    ? input.taskTree.find((node) => node.id === input.selectedNodeId)
+    : null;
+  const result = await callJson<TreeRevision>(
+    [
+      "你是 ADHD 自助网站中的任务结构修改器。",
+      "根据用户指令调整当前任务结构，不要重新进行整场访谈。",
+      "尽量保留未受影响节点的 id、标题、父子关系和顺序。",
+      "允许重命名、添加、删除、合并、拆分、移动和调整顺序。",
+      "当前选中了某个节点时，默认只修改该节点及其子树；用户明确要求整体修改时才调整其他区域。",
+      "只返回修改后的完整 task_tree，不直接声称已经应用。",
+      "不确定信息写入 unknowns，不编造课程要求。",
+      "只返回 JSON，不返回 Markdown。"
+    ].join("\n"),
+    [
+      `任务原话：${input.taskText}`,
+      `当前选中：${selected ? `${selected.title} (${selected.id})` : "无"}`,
+      "当前任务步骤：",
+      JSON.stringify(input.taskTree, null, 2),
+      `用户修改要求：${input.instruction}`,
+      "",
+      "返回结构：",
+      '{"summary":"准备怎样调整","task_tree":[{"id":"保持原id或新id","parent_id":null,"level":"goal|deliverable|work_package|action","title":"","action":"","criteria":"","minutes":5,"materials":[],"start_cue":"","stop_point":"","dependencies":[],"clarification_state":"draft|clarifying|ready","status":"todo|in_progress|done|deferred","order":1}],"recommended_work_package_id":"id","unknowns":[]}'
+    ].join("\n")
+  );
+  if (!result.summary || !Array.isArray(result.task_tree)) {
+    throw new Error("AI 没有返回结构修改方案");
+  }
+  result.task_tree = normalizeRawTree(result.task_tree);
+  if (!result.task_tree.some((node) => node.level === "work_package")) {
+    throw new Error("修改后的结构缺少任务部分");
+  }
+  if (
+    result.recommended_work_package_id &&
+    !result.task_tree.some(
+      (node) =>
+        node.id === result.recommended_work_package_id &&
+        node.level === "work_package"
+    )
+  ) {
+    result.recommended_work_package_id = undefined;
+  }
+  result.unknowns = Array.isArray(result.unknowns)
+    ? result.unknowns.map(String)
+    : [];
   return result;
 }
 
@@ -372,6 +493,48 @@ function validateTaskSkeleton(result: SkeletonTurn) {
     ? result.assumptions.map(String)
     : [];
   result.unknowns = Array.isArray(result.unknowns) ? result.unknowns.map(String) : [];
+}
+
+function normalizeRawTree(rawNodes: unknown[]): TaskNode[] {
+  return rawNodes
+    .filter((node): node is Record<string, unknown> =>
+      Boolean(node && typeof node === "object")
+    )
+    .map((node, index) => {
+      const level = ["goal", "deliverable", "work_package", "action"].includes(
+        String(node.level)
+      )
+        ? (String(node.level) as TaskNode["level"])
+        : "work_package";
+      return {
+        id: String(node.id ?? `revision-${Date.now()}-${index}`),
+        parent_id: node.parent_id ? String(node.parent_id) : null,
+        level,
+        title: String(node.title ?? ""),
+        action: node.action ? String(node.action) : undefined,
+        criteria: node.criteria ? String(node.criteria) : undefined,
+        minutes: node.minutes ? Number(node.minutes) : undefined,
+        materials: Array.isArray(node.materials)
+          ? node.materials.map(String)
+          : [],
+        start_cue: node.start_cue ? String(node.start_cue) : undefined,
+        stop_point: node.stop_point ? String(node.stop_point) : undefined,
+        dependencies: Array.isArray(node.dependencies)
+          ? node.dependencies.map(String)
+          : [],
+        clarification_state:
+          level === "work_package"
+            ? normalizeClarificationState(node.clarification_state)
+            : undefined,
+        status: ["todo", "in_progress", "done", "deferred"].includes(
+          String(node.status)
+        )
+          ? (String(node.status) as TaskNode["status"])
+          : "todo",
+        order: Number(node.order) || index + 1
+      } satisfies TaskNode;
+    })
+    .filter((node) => node.title);
 }
 
 function validateRefineTurn(result: RefineTurn, parentId: string) {
